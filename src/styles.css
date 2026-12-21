@@ -587,13 +587,13 @@ body.wide-preview .editor-pane {
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.35);
 }
 .proposal-sheet.is-portrait {
-  width: 794px;
-  height: 1123px;
+  width: 210mm;
+  height: 296mm;
   padding: calc(24px * var(--fit-pad)) calc(28px * var(--fit-pad));
 }
 .proposal-sheet.is-landscape {
-  width: 1123px;
-  height: 794px;
+  width: 297mm;
+  height: 209mm;
   padding: calc(18px * var(--fit-pad)) calc(28px * var(--fit-pad));
 }
 
@@ -705,14 +705,15 @@ body.wide-preview .editor-pane {
 }
 
 .matrix-table {
+  --grid-line: #cbd5df;
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
-  border: 1.5px solid var(--th-border);
+  border: 1px solid var(--grid-line);
   margin-bottom: calc(8px * var(--fit-pad));
 }
 .matrix-table th, .matrix-table td {
-  border: 1.5px solid var(--th-border);
+  border: 1px solid var(--grid-line);
   padding: calc(6px * var(--fit-pad)) calc(8px * var(--fit-pad));
   text-align: center;
   vertical-align: middle;
@@ -939,7 +940,7 @@ td.is-rec-col { background: var(--th-row-tint); }
     height: auto !important;
     overflow: visible !important;
   }
-  #app-shell { display: none !important; }
+  body > :not(#print-root) { display: none !important; }
   #print-root {
     display: block !important;
     position: static !important;
@@ -954,16 +955,6 @@ td.is-rec-col { background: var(--th-row-tint); }
     page-break-after: avoid !important;
     break-after: avoid !important;
     overflow: hidden !important;
-  }
-  .proposal-sheet.is-portrait {
-    width: 210mm !important;
-    height: 296mm !important;
-    max-height: 296mm !important;
-  }
-  .proposal-sheet.is-landscape {
-    width: 297mm !important;
-    height: 209mm !important;
-    max-height: 209mm !important;
   }
 }
 .cv-year-bar {
@@ -1161,18 +1152,27 @@ td.is-rec-col { background: var(--th-row-tint); }
   border-left-style: dashed;
 }
 
-/* Spotlight Dimming in Present Mode */
-.is-dimmed-col {
-  opacity: 0.28 !important;
-  transition: opacity 0.18s ease;
-}
-.is-spotlight-col {
-  box-shadow: inset 0 0 0 2px #F59E0B !important;
-  transition: box-shadow 0.18s ease;
-}
-.present-overlay .opt-th,
-.present-overlay td[data-col-idx] {
+/* Use the same fill between cells so the selected plan reads as one column. */
+.present-overlay [data-col-idx] {
   cursor: pointer;
+  transition: background-color 200ms ease, border-color 200ms ease, opacity 200ms ease, box-shadow 200ms ease;
+}
+.present-overlay .is-dimmed-col {
+  opacity: 0.54;
+}
+.present-overlay th.is-spotlight-col {
+  box-shadow: inset 0 -4px #e6ae38;
+}
+.present-overlay .matrix-table td.is-spotlight-col {
+  background-color: #fff1cd !important;
+  border-block-color: #fff1cd;
+  color: #392906 !important;
+}
+.present-overlay .is-spotlight-col .val-strong {
+  color: inherit !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .present-overlay [data-col-idx] { transition: none; }
 }
 
 /* Fullscreen Client Present Mode Overlay */

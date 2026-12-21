@@ -1,3 +1,4 @@
+import { openPdfWithOxide } from "../src/pdf-engine.ts";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
 import { readFile, readdir } from "node:fs/promises";
@@ -20,7 +21,31 @@ try {
   await page.reload();
   await page.waitForSelector("#tab-sheet .proposal-sheet");
   console.log("Offline reload passed");
-  const source = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+  async function printProposal() {
+    await page.evaluate(() => {
+      window.print = () => (document.body.dataset.printReady = "yes");
+      delete document.body.dataset.printReady;
+    });
+    await page.locator("#btn-export-pdf").click();
+    await page.waitForFunction(() => document.body.dataset.printReady === "yes");
+    await page.emulateMedia({ media: "print" });
+    const printSheet = page.locator("#print-root .proposal-sheet");
+    assert.ok(
+      await printSheet.evaluate((e) => e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1),
+    );
+    assert.equal(await printSheet.locator(".is-spotlight-col").count(), 0);
+    const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+    await page.emulateMedia({ media: "screen" });
+    const reader = await openPdfWithOxide(pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + pdf.byteLength));
+    try {
+      assert.equal(reader.pageCount, 1);
+      assert.ok(reader.readPageItems(0).length > 10);
+    } finally {
+      reader.close();
+    }
+    return pdf;
+  }
+  const source = await printProposal();
   await page.locator("#pdf-input").setInputFiles({ name: "proposal.pdf", mimeType: "application/pdf", buffer: source });
   await page.waitForFunction(() => document.getElementById("decode-status").textContent.includes("Proposal unchanged"));
   const status = await page.locator("#decode-status").textContent();
@@ -28,7 +53,28 @@ try {
   assert.match(status, /missing or invalid/i);
   assert.equal(await page.locator("#f-client-name").inputValue(), "Pei");
   await page.locator("#btn-present").click();
-  await page.locator("#present-sheet-host [data-col-idx]").first().click();
+  const host = page.locator("#present-sheet-host");
+  const first = host.locator('td[data-col-idx="0"]').first();
+  await first.click();
+  await page.waitForFunction(() => {
+    const cells = document.querySelectorAll("#present-sheet-host td.is-spotlight-col");
+    return (
+      cells.length > 1 &&
+      [...cells].every((cell) => {
+        const style = getComputedStyle(cell);
+        return (
+          style.backgroundColor === "rgb(255, 241, 205)" &&
+          style.borderBottomColor === style.backgroundColor &&
+          style.boxShadow === "none"
+        );
+      })
+    );
+  });
+  const original = await first.elementHandle();
+  await host.locator('th[data-col-idx="1"]').click();
+  assert.ok(await original.evaluate((e) => e.isConnected && e.classList.contains("is-dimmed-col")));
+  await host.locator('th[data-col-idx="1"]').click();
+  assert.equal(await host.locator(".is-spotlight-col,.is-dimmed-col").count(), 0);
   await page.locator("#btn-present-exit").click();
   await page.locator("#btn-open-quotes").click();
   await page.locator("#btn-save-quote-now").click();
@@ -93,8 +139,15 @@ try {
     await upload(inputs.slice(1), inputs.length);
     assert.equal(await page.locator(".quote-options section").count(), inputs.length);
     await page.locator('[data-rec="0"]').evaluate((b) => b.click());
-    assert.ok(await page.locator(".quote-options section").first().evaluate((e) => e.classList.contains("chosen")));
-    assert.ok(await page.locator('#tab-sheet th[data-col-idx="0"]').evaluate((e) => e.classList.contains("is-rec-col")));
+    assert.ok(
+      await page
+        .locator(".quote-options section")
+        .first()
+        .evaluate((e) => e.classList.contains("chosen")),
+    );
+    assert.ok(
+      await page.locator('#tab-sheet th[data-col-idx="0"]').evaluate((e) => e.classList.contains("is-rec-col")),
+    );
     assert.ok(await page.locator("#pitch-en-pre").evaluate((e) => /Option A.*\(my pick\)/.test(e.textContent)));
     for (const [orientation, width, height] of [
       ["portrait", 1080, 1350],
@@ -113,7 +166,8 @@ try {
       const sheet = await page
         .locator("#tab-sheet .proposal-sheet")
         .evaluate((e) => [e.clientHeight, e.scrollHeight, e.clientWidth, e.scrollWidth]);
-      console.log("Sheet", sheet);
+      await printProposal();
+      console.log("Single-page PDF", orientation, sheet);
       assert.ok(sheet[1] <= sheet[0] + 1 && sheet[3] <= sheet[2] + 1);
       await page.locator('[data-tab="poster"]').click();
     }
