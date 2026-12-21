@@ -6,9 +6,13 @@ const cost = v.union([text, v.number()]);
 const themes = ["signature", "evolusi", "shield", "chinta", "megaplus", "nova", "majestik"] as const;
 const rider = v.object({ name: text, sum_covered_myr: amount, monthly_myr: cost, annual_myr: cost });
 const maturity = v.object({
+  surrender: v.optional(
+    v.array(v.object({ year: v.number(), piaX: v.number(), piaY: v.number(), puaX: v.number(), puaY: v.number() })),
+  ),
   ib_bands: v.optional(v.array(v.object({ start: v.number(), end: v.number(), amount: v.number() }))),
   eeb_bands: v.optional(v.array(v.object({ year: v.number(), amount: v.number() }))),
   basic_annual_myr: v.number(),
+  basic_total_myr: v.optional(v.number()),
   maturity_booster_myr: v.nullable(v.number()),
   maturity_total_high_myr: v.nullable(v.number()),
   maturity_total_low_myr: v.nullable(v.number()),

@@ -1,3 +1,4 @@
+import { parsePdfArrayBuffer, readMajestikIllustration } from "../src/mpos-parser.ts";
 import { openPdfWithOxide } from "../src/pdf-engine.ts";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
@@ -56,6 +57,8 @@ try {
   const host = page.locator("#present-sheet-host");
   const first = host.locator('td[data-col-idx="0"]').first();
   await first.click();
+  const popup = page.locator("#present-daily");
+  assert.match(await popup.textContent(), /Est\. RM10\.38\/day/);
   await page.waitForFunction(() => {
     const cells = document.querySelectorAll("#present-sheet-host td.is-spotlight-col");
     return (
@@ -63,17 +66,21 @@ try {
       [...cells].every((cell) => {
         const style = getComputedStyle(cell);
         return (
-          style.backgroundColor === "rgb(255, 241, 205)" &&
-          style.borderBottomColor === style.backgroundColor &&
-          style.boxShadow === "none"
+          style.backgroundColor !== "rgba(0, 0, 0, 0)" &&
+          style.borderBottomColor !== style.backgroundColor &&
+          style.borderBottomStyle === "solid"
         );
       })
     );
   });
+  const tint = await first.evaluate((e) => getComputedStyle(e).getPropertyValue("--focus"));
   const original = await first.elementHandle();
   await host.locator('th[data-col-idx="1"]').click();
+  assert.match(await popup.textContent(), /Est\. RM14\.54\/day/);
+  assert.notEqual(await popup.evaluate((e) => getComputedStyle(e).getPropertyValue("--focus")), tint);
   assert.ok(await original.evaluate((e) => e.isConnected && e.classList.contains("is-dimmed-col")));
   await host.locator('th[data-col-idx="1"]').click();
+  assert.ok(await popup.isHidden());
   assert.equal(await host.locator(".is-spotlight-col,.is-dimmed-col").count(), 0);
   await page.locator("#btn-present-exit").click();
   await page.locator("#btn-open-quotes").click();
@@ -110,8 +117,8 @@ try {
   const folder = process.env.MPOS_DIR;
   if (folder) {
     const files = (await readdir(folder)).filter((f) => /^mpos.*\.pdf$/i.test(f)).sort();
-    assert.ok(files.length >= 2 && files.length <= 5);
-    const inputs = await Promise.all(
+    assert.ok(files.length >= 2);
+    const samples = await Promise.all(
       files.map(async (f, i) => ({
         name: "sample-" + i + ".pdf",
         mimeType: "application/pdf",
@@ -129,6 +136,87 @@ try {
         { timeout: 60000 },
       );
     }
+    const inputs = [];
+    for (const file of samples) {
+      const data = file.buffer.buffer.slice(file.buffer.byteOffset, file.buffer.byteOffset + file.buffer.byteLength);
+      const q = await parsePdfArrayBuffer(data, file.name);
+      if (q.plan_theme !== "majestik") {
+        inputs.push(file);
+        continue;
+      }
+      const reader = await openPdfWithOxide(data);
+      try {
+        const pages = Array.from({ length: reader.pageCount }, (_, i) => reader.readPageItems(i));
+        const start = pages.findIndex((page) =>
+          page.some((t) => /ILLUSTRATION TABLE OF BASIC PLAN AND RIDERS/i.test(t.text)),
+        );
+        assert.ok(start >= 0);
+        const printed = pages
+          .slice(start)
+          .flatMap((items) =>
+            items
+              .filter((t) => t.x < 50 && /^\d+ *\/ *\d+$/.test(t.text))
+              .map((t) => {
+                const row = items
+                  .filter((c) => Math.abs(c.y - t.y) < 3 && c.x > 480 && c.x < 820)
+                  .sort((a, b) => a.x - b.x);
+                return [
+                  Number(t.text.split("/")[0]),
+                  ...row.slice(0, 4).map((c) => Number(c.text.replaceAll(",", ""))),
+                ];
+              }),
+          )
+          .slice(0, q.coverage_term_years);
+        const meta = q.majestik_meta;
+        assert.ok(printed.length === q.coverage_term_years && meta.surrender.length === printed.length);
+        assert.ok(
+          printed.every(([year, px, py, ux, uy], i) => {
+            const row = meta.surrender[i];
+            return year === row.year && px === row.piaX && py === row.piaY && ux === row.puaX && uy === row.puaY;
+          }),
+        );
+        const last = meta.surrender.at(-1);
+        assert.ok(last.piaY + last.puaY + meta.maturity_booster_myr === meta.maturity_total_high_myr);
+        assert.ok(meta.basic_annual_myr * q.payment_term_years === meta.basic_total_myr);
+        const first = pages[start].find((t) => /^1 *\//.test(t.text));
+        const missing = [];
+        readMajestikIllustration(
+          {
+            pageCount: reader.pageCount,
+            readPageItems: (i) =>
+              pages[i].filter((t) => i !== start || Math.abs(t.y - first.y) > 3 || t.x < 530 || t.x > 570),
+          },
+          start,
+          missing,
+        );
+        assert.ok(missing.length > 0);
+        const skipped = [];
+        readMajestikIllustration(
+          {
+            pageCount: reader.pageCount,
+            readPageItems: (i) => pages[i].filter((t) => i !== start || !/^5 *\//.test(t.text)),
+          },
+          start,
+          skipped,
+        );
+        assert.ok(skipped.includes("Majestik illustration year sequence"));
+
+        await upload([file], 1);
+        const matrix = async () => page.locator("#tab-sheet .matrix-table").textContent();
+        const rm = (n) => "RM" + n.toLocaleString("en-MY");
+        for (const key of ["piaY", "puaY"]) assert.ok((await matrix()).includes(rm(last[key])));
+        await page.locator('[data-cv-preset="10, 15, 20"]').evaluate((b) => b.click());
+        assert.ok((await matrix()).includes(rm(meta.maturity_total_high_myr)));
+        await printProposal();
+        console.log(
+          "Majestik printed PIA/PUA pairs, missing Scenario Y, changed years and maturity passed",
+          printed.length,
+        );
+      } finally {
+        reader.close();
+      }
+    }
+    assert.ok(inputs.length >= 2 && inputs.length <= 5);
     await upload(inputs.slice(0, 1), 1);
     assert.ok(await page.locator('[data-upload-mode="append"]').isEnabled());
     const snapshot = () => page.locator("#tab-sheet").textContent();
@@ -173,6 +261,23 @@ try {
     }
     await page.locator('[data-tab="sheet"]').click();
     assert.ok(unzipSync(await download("#btn-export-docx"))["word/document.xml"].length > 0);
+    const heading = () => page.locator("#tab-sheet .spb-title").textContent();
+    for (let i = inputs.length - 1; i > 0; i--)
+      await page.locator('[data-del-opt="' + i + '"]').evaluate((b) => b.click());
+    assert.equal(await page.locator(".file-chip").count(), 1);
+    assert.ok(!/PELBAGAI|MULTI-PLAN/.test(await heading()));
+    await upload([inputs[1]], 2);
+    assert.equal(await page.locator(".file-chip").count(), 2);
+    assert.ok(/PELBAGAI|MULTI-PLAN/.test(await heading()));
+    await page.locator('[data-toggle-hide="1"]').evaluate((b) => b.click());
+    assert.ok(!/PELBAGAI|MULTI-PLAN/.test(await heading()));
+    await page.locator('[data-toggle-hide="1"]').evaluate((b) => b.click());
+    assert.ok(/PELBAGAI|MULTI-PLAN/.test(await heading()));
+    await page.locator('[data-toggle-hide="1"]').evaluate((b) => b.click());
+    const headingA = await heading();
+    await page.locator('[data-del-opt="0"]').evaluate((b) => b.click());
+    assert.ok((await heading()) !== headingA && !/PELBAGAI|MULTI-PLAN/.test(await heading()));
+    console.log("Live plan heading and re-append passed");
   }
   assert.equal(errors.length, 0);
   console.log("Offline exports passed");

@@ -2,15 +2,7 @@ export type ProductLine = "takaful" | "conventional";
 export type Orientation = "portrait" | "landscape";
 export type DocLang = "en" | "bm";
 export type PlanThemeId =
-  | "auto"
-  | "signature"
-  | "evolusi"
-  | "shield"
-  | "chinta"
-  | "megaplus"
-  | "nova"
-  | "majestik"
-  | "multi";
+  "auto" | "signature" | "evolusi" | "shield" | "chinta" | "megaplus" | "nova" | "majestik" | "multi";
 
 export interface PlanTheme {
   id: Exclude<PlanThemeId, "auto">;
@@ -55,8 +47,18 @@ export interface CashValueMilestone {
   high_scenario_myr: number;
 }
 
+export interface SurrenderAccounts {
+  year: number;
+  piaX: number;
+  piaY: number;
+  puaX: number;
+  puaY: number;
+}
+
 export interface MajestikMeta {
+  surrender?: SurrenderAccounts[];
   basic_annual_myr: number;
+  basic_total_myr?: number;
   maturity_booster_myr: number | null;
   maturity_total_low_myr: number | null;
   maturity_total_high_myr: number | null;
