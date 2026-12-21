@@ -109,6 +109,7 @@ export interface OptionItem {
   medical_deductible?: string;
   majestik_meta?: MajestikMeta | null;
   recommended: boolean;
+  hidden?: boolean;
   highlights?: string[];
   promo_note?: string;
   riders?: RiderItem[];

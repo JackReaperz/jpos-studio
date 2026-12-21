@@ -530,10 +530,19 @@ function buildDocumentXml(state: ProposalState, brand: ReturnType<typeof resolve
   const margin = isLandscape ? 480 : 500;
   const contentWidth = pgW - margin * 2;
 
-  const options = Array.isArray(state.options) ? state.options.slice(0, 5) : [];
-  const matrixRows: MatrixRow[] = Array.isArray(state.matrix_rows)
+  const rawOptions = Array.isArray(state.options) ? state.options.slice(0, 5) : [];
+  const visiblePairs = rawOptions
+    .map((opt, origIdx) => ({ opt, origIdx }))
+    .filter((p) => !p.opt.hidden);
+  const activePairs = visiblePairs.length > 0 ? visiblePairs : rawOptions.map((opt, origIdx) => ({ opt, origIdx }));
+  const options = activePairs.map((p) => p.opt);
+  const rawMatrixRows: MatrixRow[] = Array.isArray(state.matrix_rows)
     ? state.matrix_rows
-    : [{ section: "Protection & Benefits", label: isBm ? "Perlindungan Asas" : "Basic Protection", values: options.map((o) => fmtRm(o.sum_covered_myr)) }];
+    : [{ section: "Protection & Benefits", label: isBm ? "Perlindungan Asas" : "Basic Protection", values: rawOptions.map((o) => fmtRm(o.sum_covered_myr)) }];
+  const matrixRows: MatrixRow[] = rawMatrixRows.map((row) => ({
+    ...row,
+    values: activePairs.map((p) => (Array.isArray(row.values) ? row.values[p.origIdx] ?? "" : "")),
+  }));
 
   const customFields = (state.custom_fields || []).filter((f) => f && (f.label || f.value));
   const manyCols = options.length >= 4;

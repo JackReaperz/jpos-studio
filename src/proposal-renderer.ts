@@ -434,16 +434,31 @@ function formatSmokerDisplay(raw: string, isBm: boolean): string {
   return s;
 }
 
-export function buildSummarySheetHtml(state: ProposalState): string {
+function getVisibleOptionPairs(state: ProposalState): Array<{ opt: OptionItem; origIdx: number }> {
+  const raw = Array.isArray(state.options) ? state.options.slice(0, 5) : [];
+  const visible = raw
+    .map((opt, origIdx) => ({ opt, origIdx }))
+    .filter((pair) => !pair.opt.hidden);
+  return visible.length > 0 ? visible : raw.map((opt, origIdx) => ({ opt, origIdx }));
+}
+
+export function buildSummarySheetHtml(state: ProposalState, spotlightColIdx?: number | null): string {
   const terms = getTerminology(state.product_line);
   const isMulti = isMultiPlanState(state);
   const theme = resolvePlanTheme(state);
   const lang: DocLang = String(state.doc_lang || "en").toLowerCase() === "bm" ? "bm" : "en";
   const isBm = lang === "bm";
   const isLandscape = state.orientation === "landscape";
-  const options = Array.isArray(state.options) ? state.options.slice(0, 5) : [];
-  const matrixRows = getResolvedMatrixRows(state, options);
+  const visiblePairs = getVisibleOptionPairs(state);
+  const options = visiblePairs.map((p) => p.opt);
+  const fullMatrixRows = getResolvedMatrixRows(state, state.options || []);
+  const matrixRows: MatrixRow[] = fullMatrixRows.map((row) => ({
+    ...row,
+    values: visiblePairs.map((p) => (Array.isArray(row.values) ? row.values[p.origIdx] ?? "" : "")),
+  }));
   const customFields = (state.custom_fields || []).filter((f) => f && (f.label || f.value));
+  const hasSpotlight =
+    typeof spotlightColIdx === "number" && spotlightColIdx >= 0 && spotlightColIdx < options.length;
 
   const profileBits = [
     state.age ? `ANB: ${esc(state.age)} ${isBm ? "Tahun" : "Yrs"}` : "ANB: N/A",
@@ -468,7 +483,9 @@ export function buildSummarySheetHtml(state: ProposalState): string {
         isMulti && opt.plan_name
           ? `<span class="opt-plan-pill" style="background:${colTheme.headerBg};color:${colTheme.headerText};">${esc(opt.plan_name)}</span>`
           : "";
-      return `<th class="opt-th ${isRec ? "is-rec-col" : ""}" ${inlineStyle}>
+      const dimClass = hasSpotlight && spotlightColIdx !== idx ? "is-dimmed-col" : "";
+      const focusClass = hasSpotlight && spotlightColIdx === idx ? "is-spotlight-col" : "";
+      return `<th class="opt-th ${isRec ? "is-rec-col" : ""} ${dimClass} ${focusClass}" data-col-idx="${idx}" ${inlineStyle}>
         <div class="opt-th-top">
           ${planBadge}
           <span class="opt-th-lbl" ${isMulti ? `style="color:${colTxt};"` : ""}>${esc(opt.label || `${isBm ? "Pilihan" : "Option"} ${idx + 1}`)}</span>
@@ -501,8 +518,10 @@ export function buildSummarySheetHtml(state: ProposalState): string {
     const cellsHtml = options
       .map((opt, idx) => {
         const isRec = Boolean(opt.recommended);
+        const dimClass = hasSpotlight && spotlightColIdx !== idx ? "is-dimmed-col" : "";
+        const focusClass = hasSpotlight && spotlightColIdx === idx ? "is-spotlight-col" : "";
         const raw = Array.isArray(row.values) ? row.values[idx] : "";
-        return `<td class="${isRec ? "is-rec-col" : ""}">${formatMatrixCell(raw, lang)}</td>`;
+        return `<td class="${isRec ? "is-rec-col" : ""} ${dimClass} ${focusClass}" data-col-idx="${idx}">${formatMatrixCell(raw, lang)}</td>`;
       })
       .join("");
 

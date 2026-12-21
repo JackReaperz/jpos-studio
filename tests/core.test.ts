@@ -1,0 +1,182 @@
+import { describe, expect, it } from "vitest";
+import { buildComparisonMatrix, detectPlanTheme, mergeParsedFiles } from "../src/mpos-parser";
+import { buildSummarySheetHtml, PLAN_THEMES } from "../src/proposal-renderer";
+import { buildDocxUint8Array } from "../src/docx-exporter";
+import type { ParsedQuotation, ProposalState } from "../src/types";
+
+function makeMockQuote(overrides: Partial<ParsedQuotation>): ParsedQuotation {
+  return {
+    filename: "mock.pdf",
+    client_name: "Alya",
+    age: 40,
+    gender: "Female",
+    smoker: "No",
+    occupation_class: "Class 1",
+    product_line: "takaful",
+    plan_name: "i-Great Evo",
+    plan_theme: "shield",
+    plan_type_label: "Term Takaful PIA",
+    payment_term: "Regular Monthly",
+    payment_term_years: 40,
+    coverage_term: "40 Years (Up to Age 80)",
+    coverage_term_years: 40,
+    illustration_date: "2026-12-21",
+    sum_covered_myr: 30000,
+    monthly_myr: 300,
+    annual_myr: 3600,
+    medical_annual_limit: "RM2,000,000",
+    medical_deductible: "RM500 / Certificate Year",
+    majestik_meta: null,
+    highlights: [],
+    riders: [],
+    cash_value_projection: [],
+    all_cash_values: [],
+    missing_fields: [],
+    raw_preview: "",
+    ...overrides,
+  };
+}
+
+describe("JPOS Studio Core Regression Suite", () => {
+  it("recognizes T MESI250 as i-Medi Signature and T MEEV200 as i-Medi Evolusi", () => {
+    expect(detectPlanTheme("i-Great Evo", [{ name: "T MESI250", sum_covered_myr: 250, monthly_myr: 180, annual_myr: 2160 }])).toBe("signature");
+    expect(detectPlanTheme("i-Great Evo", [{ name: "T MEEV200", sum_covered_myr: 200, monthly_myr: 120, annual_myr: 1440 }])).toBe("evolusi");
+  });
+
+  it("triggers multi-plan comparison with distinct themes when Evo Evolusi + Evo Signature are merged", () => {
+    const evolusi = makeMockQuote({
+      filename: "evo_evolusi.pdf",
+      plan_name: "i-Great Evo (i-Medi Evolusi)",
+      plan_theme: "evolusi",
+      monthly_myr: 333.15,
+      annual_myr: 3997.8,
+      riders: [{ name: "T MEEV200", sum_covered_myr: 200, monthly_myr: 120, annual_myr: 1440 }],
+    });
+    const sig = makeMockQuote({
+      filename: "evo_sig.pdf",
+      plan_name: "i-Great Evo (i-Medi Signature)",
+      plan_theme: "signature",
+      monthly_myr: 500,
+      annual_myr: 6000,
+      medical_deductible: "RM500 @ TGJ Hospital\nRM1,000 @ Non-TGJ Hospital",
+      riders: [{ name: "T MESI250", sum_covered_myr: 250, monthly_myr: 180, annual_myr: 2160 }],
+    });
+    const merged = mergeParsedFiles([evolusi, sig])!;
+    expect(merged.is_multi_plan).toBe(true);
+    expect(merged.plan_theme).toBe("multi");
+    expect(merged.options[0].label).toContain("i-Medi Evolusi");
+    expect(merged.options[1].label).toContain("i-Medi Signature");
+
+    const html = buildSummarySheetHtml(merged);
+    expect(html).toContain(PLAN_THEMES.evolusi.bannerBg);
+    expect(html).toContain(PLAN_THEMES.signature.bannerBg);
+  });
+
+  it("splits Mega Plus Accidental Death into 3 separate rows and keeps Nova/Chinta clean", () => {
+    const nova = makeMockQuote({
+      plan_name: "i-Great Nova",
+      plan_theme: "nova",
+      sum_covered_myr: 250000,
+      monthly_myr: 360.2,
+      annual_myr: 4322.4,
+    });
+    const mega = makeMockQuote({
+      plan_name: "i-Great Mega Plus",
+      plan_theme: "megaplus",
+      sum_covered_myr: 300000,
+      monthly_myr: 250,
+      annual_myr: 3000,
+    });
+    const merged = mergeParsedFiles([nova, mega])!;
+    const accMy = merged.matrix_rows.find((r) => r.label === "Accidental Death - Malaysia");
+    const accPub = merged.matrix_rows.find((r) => r.label === "Accidental Death - Public Conveyance");
+    const accOut = merged.matrix_rows.find((r) => r.label === "Accidental Death - Outside Malaysia");
+    const hajj = merged.matrix_rows.find((r) => /Hajj/i.test(r.label));
+
+    expect(accMy?.values).toEqual(["", "RM300,000 (100%)"]);
+    expect(accPub?.values).toEqual(["", "RM600,000 (200%)"]);
+    expect(accOut?.values).toEqual(["", "RM900,000 (300%)"]);
+    expect(hajj?.values).toEqual(["RM500,000", ""]);
+  });
+
+  it("renders Majestik Investment Boosters with visual math and zero PIA/PUA jargon", () => {
+    const rows = buildComparisonMatrix(
+      [
+        {
+          label: "Option 1",
+          plan_name: "i-Great Majestik",
+          plan_theme: "majestik",
+          sum_covered_myr: 0,
+          monthly_myr: 531.9,
+          annual_myr: 6382.8,
+          payment_term_years: 10,
+          coverage_term_years: 20,
+          recommended: true,
+          majestik_meta: {
+            basic_annual_myr: 6000,
+            maturity_booster_myr: 18000,
+            maturity_total_low_myr: 67045,
+            maturity_total_high_myr: 91464,
+            ib_bands: [
+              { start: 1, end: 5, amount: 300 },
+              { start: 6, end: 10, amount: 600 },
+              { start: 11, end: 20, amount: 1200 },
+            ],
+            eeb_bands: [
+              { year: 1, amount: 300 },
+              { year: 2, amount: 300 },
+            ],
+          },
+        },
+      ],
+      "takaful",
+      "20 Years (Up to Age 60)",
+      false,
+      null,
+      "i-Great Majestik"
+    );
+    const ibRow = rows.find((r) => /Yearly Cash Payouts/i.test(r.label));
+    expect(ibRow?.values[0]).toContain("Total Yearly Boosters = RM16,500");
+    const allText = rows.map((r) => `${r.label} ${r.values.join(" ")}`).join(" ");
+    expect(allText).not.toMatch(/\bPIA\b|\bPUA\b/);
+  });
+
+  it("never falls back to Non-Smoker when smoker is blank and generates valid DOCX", () => {
+    const state: ProposalState = {
+      orientation: "portrait",
+      client_name: "Test Client",
+      age: 35,
+      gender: "Male",
+      smoker: "",
+      occupation_class: "",
+      product_line: "takaful",
+      plan_name: "i-Great Evo",
+      plan_theme: "signature",
+      payment_term: "Regular Monthly",
+      coverage_term: "40 Years",
+      illustration_date: "2026-12-21",
+      meeting_slot_en: "tomorrow",
+      meeting_slot_bm: "esok",
+      advisor_note: "",
+      campaign_banner: "",
+      campaign_banner_bm: "",
+      custom_fields: [],
+      options: [
+        { label: "Option A", sum_covered_myr: 100000, monthly_myr: 200, annual_myr: 2400, recommended: true },
+        { label: "Option B (Hidden)", sum_covered_myr: 200000, monthly_myr: 400, annual_myr: 4800, recommended: false, hidden: true },
+      ],
+      matrix_rows: [{ section: "Protection & Benefits", label: "Death / TPD", values: ["RM100,000", "RM200,000"] }],
+    };
+    const html = buildSummarySheetHtml(state);
+    expect(html).toContain("Smoker: N/A");
+    expect(html).not.toContain("Non-Smoker");
+    expect(html).toContain("Option A");
+    expect(html).not.toContain("Option B (Hidden)");
+
+    const docx = buildDocxUint8Array(state);
+    const docxStr = Buffer.from(docx).toString("latin1");
+    expect(docx.length).toBeGreaterThan(5000);
+    expect(docxStr).toContain("rIdStyles");
+    expect(docxStr).not.toContain("Option B (Hidden)");
+  });
+});

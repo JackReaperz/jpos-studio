@@ -27,8 +27,8 @@ jobs:
           cache: "npm"
       - name: Install dependencies
         run: npm ci
-      - name: Typecheck & Build
-        run: npm run build
+      - name: Test, Typecheck & Build
+        run: npm test && npm run build
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

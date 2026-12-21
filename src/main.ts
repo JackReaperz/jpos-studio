@@ -1,7 +1,8 @@
 import "./styles.css";
+import Panzoom, { type PanzoomObject } from "@panzoom/panzoom";
 import Sortable from "sortablejs";
 import { JPOS_BRAND_ASSETS } from "./brand-assets";
-import { downloadDocx } from "./docx-exporter";
+import { buildDocxUint8Array, downloadDocx } from "./docx-exporter";
 import {
   buildCashValueRowsForYears,
   buildComparisonMatrix,
@@ -19,6 +20,13 @@ import {
   preparePrintRoot,
   renderPosterCanvas,
 } from "./proposal-renderer";
+import {
+  deleteQuoteFromLibrary,
+  listSavedQuotes,
+  loadActiveState,
+  saveActiveState,
+  saveQuoteToLibrary,
+} from "./storage";
 import type { DocLang, Orientation, ParsedQuotation, PlanThemeId, ProductLine, ProposalState } from "./types";
 
 declare global {
@@ -130,6 +138,12 @@ const SAMPLE_STATE: ProposalState = {
 let state: ProposalState = structuredClone(SAMPLE_STATE);
 let activeTab: "sheet" | "poster" | "pitch" = "sheet";
 let previewZoomMode: "width" | "page" = "width";
+let manualZoomMultiplier = 1.0;
+let uploadMode: "replace" | "append" = "replace";
+let loadedParsedQuotes: ParsedQuotation[] = [];
+let spotlightColIdx: number | null = null;
+let presentPanzoom: PanzoomObject | null = null;
+let autoSaveTimer: number | null = null;
 
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -141,6 +155,13 @@ function escAttr(v: unknown): string {
     .replace(/>/g, "&gt;");
 }
 const escHtml = escAttr;
+
+function scheduleAutoSave(): void {
+  if (autoSaveTimer !== null) window.clearTimeout(autoSaveTimer);
+  autoSaveTimer = window.setTimeout(() => {
+    saveActiveState(state).catch(() => {});
+  }, 400);
+}
 
 function setTheme(mode: string): void {
   const isLight = mode === "light";
@@ -212,16 +233,17 @@ function renderOptionsEditor(): void {
   container.innerHTML = "";
   (state.options || []).forEach((opt, idx) => {
     const row = document.createElement("div");
-    row.className = `opt-row-box ${opt.recommended ? "is-rec" : ""}`;
+    row.className = `opt-row-box ${opt.recommended ? "is-rec" : ""} ${opt.hidden ? "is-hidden-col" : ""}`;
     row.innerHTML = `
       <div class="opt-row-head">
         <div style="display:flex; align-items:center; gap:6px;">
           <span class="opt-drag-handle mx-drag-handle" title="Drag to reorder column">&#8942;&#8942;</span>
           <strong style="font-size:12px;">Column ${idx + 1}${opt.plan_name ? ` (${escHtml(opt.plan_name)})` : ""}</strong>
         </div>
-        <div style="display:flex; gap:10px; align-items:center;">
+        <div style="display:flex; gap:8px; align-items:center;">
+          <button type="button" class="btn btn-sm" data-toggle-hide="${idx}" title="Show or hide this column live without deleting">${opt.hidden ? "Show" : "Hide"}</button>
           <label style="font-size:11.5px; cursor:pointer; display:flex; align-items:center; gap:4px;">
-            <input type="radio" name="rec-opt" ${opt.recommended ? "checked" : ""} data-rec="${idx}" /> Recommended
+            <input type="radio" name="rec-opt" ${opt.recommended ? "checked" : ""} data-rec="${idx}" /> Rec
           </label>
           <button type="button" class="btn btn-sm btn-danger" data-del-opt="${idx}">x</button>
         </div>
@@ -350,13 +372,59 @@ function scaleSheetToViewport(): void {
   const rawH = state.orientation === "landscape" ? 794 : 1123;
   const scaleW = availW / rawW;
   const scaleH = availH / rawH;
-  const rawZoom = previewZoomMode === "page" ? Math.min(scaleW, scaleH) : scaleW;
-  const zoom = Math.min(1.06, Math.max(0.32, Math.round(rawZoom * 1000) / 1000));
+  const baseZoom = previewZoomMode === "page" ? Math.min(scaleW, scaleH) : scaleW;
+  const zoom = Math.min(2.0, Math.max(0.32, Math.round(baseZoom * manualZoomMultiplier * 1000) / 1000));
   box.style.transform = "";
   box.style.width = `${Math.ceil(rawW * zoom) + 2}px`;
   box.style.height = `${Math.ceil(rawH * zoom) + 2}px`;
   sheet.style.transformOrigin = "top left";
   sheet.style.transform = `scale(${zoom})`;
+  el("btn-zoom-reset").textContent = `${Math.round(manualZoomMultiplier * 100)}%`;
+}
+
+function renderPresentSheet(): void {
+  const overlay = el("present-overlay");
+  if (overlay.classList.contains("hidden")) return;
+  const host = el("present-sheet-host");
+  host.innerHTML = buildSummarySheetHtml(state, spotlightColIdx);
+  const sheet = host.querySelector<HTMLElement>(".proposal-sheet");
+  if (sheet) {
+    autoFitSheet(sheet);
+    const rawW = state.orientation === "landscape" ? 1123 : 794;
+    const rawH = state.orientation === "landscape" ? 794 : 1123;
+    const fitScale = Math.min((window.innerWidth - 32) / rawW, (window.innerHeight - 92) / rawH, 1.15);
+    if (presentPanzoom) presentPanzoom.destroy();
+    presentPanzoom = Panzoom(host, {
+      maxScale: 3.2,
+      minScale: 0.35,
+      startScale: Math.max(0.35, Math.round(fitScale * 1000) / 1000),
+      step: 0.2,
+    });
+  }
+}
+
+function openPresentMode(): void {
+  el("more-menu").removeAttribute("open");
+  spotlightColIdx = null;
+  const overlay = el("present-overlay");
+  overlay.classList.remove("hidden");
+  renderPresentSheet();
+  if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+    document.documentElement.requestFullscreen().catch(() => {});
+  }
+}
+
+function closePresentMode(): void {
+  const overlay = el("present-overlay");
+  overlay.classList.add("hidden");
+  spotlightColIdx = null;
+  if (presentPanzoom) {
+    presentPanzoom.destroy();
+    presentPanzoom = null;
+  }
+  if (document.fullscreenElement && document.exitFullscreen) {
+    document.exitFullscreen().catch(() => {});
+  }
 }
 
 function renderPreview(): void {
@@ -366,6 +434,7 @@ function renderPreview(): void {
   el("tab-sheet").innerHTML = buildSummarySheetHtml(state);
   scaleSheetToViewport();
   preparePrintRoot(state);
+  renderPresentSheet();
 
   el<HTMLTextAreaElement>("nb-prompt-textarea").value = buildNanoBananaPrompt(state);
   renderPosterCanvas(el<HTMLCanvasElement>("poster-canvas"), state);
@@ -373,13 +442,14 @@ function renderPreview(): void {
   const pitches = buildWhatsAppPitches(state);
   el("pitch-en-pre").textContent = pitches.en;
   el("pitch-bm-pre").textContent = pitches.bm;
+
+  scheduleAutoSave();
 }
 
 async function handleFiles(fileList: FileList | null): Promise<void> {
   const files = Array.from(fileList || []).filter((f) => f.name.toLowerCase().endsWith(".pdf")).slice(0, 5);
   if (!files.length) return;
   el("decode-status").textContent = `Decoding ${files.length} MPOS PDF(s) with PDF Oxide WASM...`;
-  el("file-chips").innerHTML = files.map((f) => `<span class="file-chip">${escHtml(f.name)}</span>`).join("");
 
   const parsed: ParsedQuotation[] = [];
   for (const f of files) {
@@ -391,7 +461,14 @@ async function handleFiles(fileList: FileList | null): Promise<void> {
     }
   }
   if (parsed.length > 0) {
-    const merged = mergeParsedFiles(parsed);
+    if (uploadMode === "append" && loadedParsedQuotes.length > 0) {
+      loadedParsedQuotes = [...loadedParsedQuotes, ...parsed].slice(0, 5);
+    } else {
+      loadedParsedQuotes = parsed;
+    }
+    el("file-chips").innerHTML = loadedParsedQuotes.map((p) => `<span class="file-chip">${escHtml(p.filename)}</span>`).join("");
+
+    const merged = mergeParsedFiles(loadedParsedQuotes);
     if (merged) {
       merged.orientation = state.orientation || "portrait";
       merged.doc_lang = state.doc_lang || "en";
@@ -405,12 +482,13 @@ async function handleFiles(fileList: FileList | null): Promise<void> {
       state = merged;
       el("raw-preview-text").textContent = state.raw_preview || "";
       el("raw-drawer").classList.remove("hidden");
-      el("decode-status").textContent = `Decoded ${parsed.length} MPOS PDF(s) via PDF Oxide into ${state.is_multi_plan ? "multi-plan comparison" : "unified matrix"}.`;
+      el("decode-status").textContent = `Decoded ${loadedParsedQuotes.length} MPOS PDF(s) via PDF Oxide into ${state.is_multi_plan ? "multi-plan comparison" : "unified matrix"}.`;
       syncInputsFromState();
     }
   }
 }
 
+// Upload & Mode Controls
 const dz = el("dropzone");
 dz.addEventListener("click", () => el("pdf-input").click());
 dz.addEventListener("dragover", (e) => {
@@ -428,7 +506,16 @@ el<HTMLInputElement>("pdf-input").addEventListener("change", async (e) => {
   await handleFiles(input.files);
   input.value = "";
 });
+document.querySelectorAll<HTMLButtonElement>("[data-upload-mode]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    uploadMode = btn.dataset.uploadMode === "append" ? "append" : "replace";
+    document.querySelectorAll<HTMLButtonElement>("[data-upload-mode]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.uploadMode === uploadMode)
+    );
+  });
+});
 el("btn-clear-pdfs").addEventListener("click", () => {
+  loadedParsedQuotes = [];
   el<HTMLInputElement>("pdf-input").value = "";
   el("file-chips").innerHTML = "";
   el("parse-warnings").innerHTML = "";
@@ -436,6 +523,20 @@ el("btn-clear-pdfs").addEventListener("click", () => {
   el("decode-status").textContent = "Cleared.";
 });
 
+// Step Jump Pills
+document.querySelectorAll<HTMLButtonElement>("[data-jump]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const targetId = btn.dataset.jump;
+    if (!targetId) return;
+    const stepEl = el<HTMLDetailsElement>(targetId);
+    if (stepEl) {
+      stepEl.open = true;
+      stepEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });
+});
+
+// Field Bindings
 const fieldMap: Array<[string, keyof ProposalState]> = [
   ["f-product-line", "product_line"],
   ["f-plan-name", "plan_name"],
@@ -565,6 +666,7 @@ el<HTMLSelectElement>("f-concept-frame").addEventListener("change", () => {
   }
 });
 
+// Options Editor Events
 el("options-list").addEventListener("input", (e) => {
   const target = e.target as HTMLInputElement;
   const idx = target.dataset.opt;
@@ -591,11 +693,20 @@ el("options-list").addEventListener("input", (e) => {
 
 el("options-list").addEventListener("click", (e) => {
   const target = e.target as HTMLElement;
+  const hideIdx = target.dataset.toggleHide;
+  if (hideIdx !== undefined) {
+    const i = Number(hideIdx);
+    state.options[i].hidden = !state.options[i].hidden;
+    renderOptionsEditor();
+    renderPreview();
+    return;
+  }
   const recIdx = target.dataset.rec;
   if (recIdx !== undefined) {
     state.options.forEach((o, i) => (o.recommended = i === Number(recIdx)));
     renderOptionsEditor();
     renderPreview();
+    return;
   }
   const delIdx = target.dataset.delOpt;
   if (delIdx !== undefined && state.options.length > 1) {
@@ -632,6 +743,7 @@ el("btn-add-option").addEventListener("click", () => {
   renderPreview();
 });
 
+// Matrix Editor Events
 el("matrix-edit-list").addEventListener("input", (e) => {
   const target = e.target as HTMLInputElement;
   const rIdx = target.dataset.mxRow;
@@ -773,6 +885,7 @@ el("btn-rebuild-matrix").addEventListener("click", () => {
   renderPreview();
 });
 
+// Custom Notes Events
 el("custom-fields-list").addEventListener("input", (e) => {
   const target = e.target as HTMLInputElement;
   const idx = target.dataset.cf;
@@ -796,6 +909,7 @@ el("btn-add-custom").addEventListener("click", () => {
   renderCustomFieldsEditor();
 });
 
+// Toolbar, Language, Layout, Zoom
 function setDocLang(lang: string): void {
   const clean: DocLang = String(lang || "en").toLowerCase() === "bm" ? "bm" : "en";
   state.doc_lang = clean;
@@ -823,6 +937,7 @@ document.querySelectorAll<HTMLButtonElement>("[data-view-mode]").forEach((btn) =
 document.querySelectorAll<HTMLButtonElement>("[data-zoom-mode]").forEach((btn) => {
   btn.addEventListener("click", () => {
     previewZoomMode = btn.dataset.zoomMode === "page" ? "page" : "width";
+    manualZoomMultiplier = 1.0;
     document.querySelectorAll<HTMLButtonElement>("[data-zoom-mode]").forEach((b) => {
       b.classList.toggle("active", b.dataset.zoomMode === previewZoomMode);
     });
@@ -830,6 +945,141 @@ document.querySelectorAll<HTMLButtonElement>("[data-zoom-mode]").forEach((btn) =
   });
 });
 
+el("btn-zoom-in").addEventListener("click", () => {
+  manualZoomMultiplier = Math.min(2.0, Math.round((manualZoomMultiplier + 0.15) * 100) / 100);
+  scaleSheetToViewport();
+});
+el("btn-zoom-out").addEventListener("click", () => {
+  manualZoomMultiplier = Math.max(0.5, Math.round((manualZoomMultiplier - 0.15) * 100) / 100);
+  scaleSheetToViewport();
+});
+el("btn-zoom-reset").addEventListener("click", () => {
+  manualZoomMultiplier = 1.0;
+  scaleSheetToViewport();
+});
+
+// Present Mode & Spotlight Events
+el("btn-present").addEventListener("click", openPresentMode);
+el("btn-mobile-present").addEventListener("click", openPresentMode);
+el("btn-present-exit").addEventListener("click", closePresentMode);
+el("btn-present-lang").addEventListener("click", () => {
+  setDocLang(state.doc_lang === "bm" ? "en" : "bm");
+});
+el("btn-present-orient").addEventListener("click", () => {
+  state.orientation = state.orientation === "landscape" ? "portrait" : "landscape";
+  document.body.classList.toggle("orient-landscape", state.orientation === "landscape");
+  document.querySelectorAll<HTMLButtonElement>("[data-orient]").forEach((b) =>
+    b.classList.toggle("active", b.dataset.orient === state.orientation)
+  );
+  renderPreview();
+});
+el("btn-present-zin").addEventListener("click", () => presentPanzoom?.zoomIn());
+el("btn-present-zout").addEventListener("click", () => presentPanzoom?.zoomOut());
+el("btn-present-zreset").addEventListener("click", () => renderPresentSheet());
+
+el("present-sheet-host").addEventListener("click", (e) => {
+  const cellEl = (e.target as HTMLElement).closest<HTMLElement>("[data-col-idx]");
+  if (!cellEl) return;
+  const idx = Number(cellEl.dataset.colIdx);
+  if (!Number.isFinite(idx)) return;
+  spotlightColIdx = spotlightColIdx === idx ? null : idx;
+  renderPresentSheet();
+});
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !el("present-overlay").classList.contains("hidden")) {
+    closePresentMode();
+  }
+});
+
+// iPad / Mobile Bottom Switcher
+function setMobilePane(pane: "edit" | "preview"): void {
+  document.body.classList.toggle("mobile-pane-edit", pane === "edit");
+  document.body.classList.toggle("mobile-pane-preview", pane === "preview");
+  document.querySelectorAll<HTMLButtonElement>("[data-mobile-pane]").forEach((b) =>
+    b.classList.toggle("active", b.dataset.mobilePane === pane)
+  );
+  if (pane === "preview" && activeTab === "sheet") {
+    setTimeout(() => scaleSheetToViewport(), 30);
+  }
+}
+document.querySelectorAll<HTMLButtonElement>("[data-mobile-pane]").forEach((btn) => {
+  btn.addEventListener("click", () => setMobilePane(btn.dataset.mobilePane === "preview" ? "preview" : "edit"));
+});
+document.body.classList.add("mobile-pane-edit");
+
+// Multi-Client Saved Quotes Drawer (<dialog>)
+async function renderSavedQuotesList(filter = ""): Promise<void> {
+  const list = await listSavedQuotes();
+  const q = filter.trim().toLowerCase();
+  const filtered = q
+    ? list.filter(
+        (item) =>
+          item.title.toLowerCase().includes(q) ||
+          item.client_name.toLowerCase().includes(q) ||
+          item.plan_name.toLowerCase().includes(q)
+      )
+    : list;
+  const box = el("saved-quotes-list");
+  if (filtered.length === 0) {
+    box.innerHTML = `<div class="status-msg" style="padding:12px 0;text-align:center;">No saved client quotes yet. Click "Save Current" above to store this quote offline on your device.</div>`;
+    return;
+  }
+  box.innerHTML = filtered
+    .map(
+      (item) => `<div class="sq-card">
+        <div>
+          <div class="sq-title">${escHtml(item.title)}</div>
+          <div class="sq-meta">${escHtml(item.plan_name || "Plan")} &middot; ${new Date(item.updated_at).toLocaleString()}</div>
+        </div>
+        <div class="sq-actions">
+          <button type="button" class="btn btn-sm btn-primary" data-load-quote="${escAttr(item.id)}">Open</button>
+          <button type="button" class="btn btn-sm btn-danger" data-del-quote="${escAttr(item.id)}">Del</button>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
+const quotesDialog = el<HTMLDialogElement>("quotes-dialog");
+el("btn-open-quotes").addEventListener("click", async () => {
+  el("more-menu").removeAttribute("open");
+  el<HTMLInputElement>("f-quote-title").value = `${state.client_name || "Prospect"} - ${state.plan_name || "Quote"}`.trim();
+  await renderSavedQuotesList();
+  quotesDialog.showModal();
+});
+el("btn-close-quotes").addEventListener("click", () => quotesDialog.close());
+el("btn-save-quote-now").addEventListener("click", async () => {
+  const title = el<HTMLInputElement>("f-quote-title").value;
+  await saveQuoteToLibrary(state, title);
+  el("decode-status").textContent = `Saved "${title || state.client_name || "Quote"}" to offline Quotes library.`;
+  await renderSavedQuotesList(el<HTMLInputElement>("f-quote-search").value);
+});
+el<HTMLInputElement>("f-quote-search").addEventListener("input", (e) => {
+  renderSavedQuotesList((e.target as HTMLInputElement).value);
+});
+el("saved-quotes-list").addEventListener("click", async (e) => {
+  const target = e.target as HTMLElement;
+  const loadId = target.dataset.loadQuote;
+  if (loadId) {
+    const list = await listSavedQuotes();
+    const found = list.find((item) => item.id === loadId);
+    if (found) {
+      state = structuredClone(found.state);
+      syncInputsFromState();
+      el("decode-status").textContent = `Loaded saved quote "${found.title}".`;
+      quotesDialog.close();
+    }
+    return;
+  }
+  const delId = target.dataset.delQuote;
+  if (delId) {
+    await deleteQuoteFromLibrary(delId);
+    await renderSavedQuotesList(el<HTMLInputElement>("f-quote-search").value);
+  }
+});
+
+// Reset All Confirmation (<dialog>)
 function buildBlankState(): ProposalState {
   return {
     product_line: state.product_line || "takaful",
@@ -866,7 +1116,14 @@ function buildBlankState(): ProposalState {
   };
 }
 
+const resetDialog = el<HTMLDialogElement>("reset-dialog");
 el("btn-reset-all").addEventListener("click", () => {
+  el("more-menu").removeAttribute("open");
+  resetDialog.showModal();
+});
+el("btn-cancel-reset").addEventListener("click", () => resetDialog.close());
+el("btn-confirm-reset").addEventListener("click", () => {
+  loadedParsedQuotes = [];
   state = buildBlankState();
   el<HTMLInputElement>("pdf-input").value = "";
   el("file-chips").innerHTML = "";
@@ -875,8 +1132,18 @@ el("btn-reset-all").addEventListener("click", () => {
   el<HTMLSelectElement>("f-concept-frame").value = "";
   el("decode-status").textContent = "Reset complete. Ready for fresh PDFs or manual entry.";
   syncInputsFromState();
+  resetDialog.close();
 });
 
+// Close more-menu when clicking outside
+document.addEventListener("click", (e) => {
+  const menu = el("more-menu");
+  if (menu.hasAttribute("open") && !menu.contains(e.target as Node)) {
+    menu.removeAttribute("open");
+  }
+});
+
+// Orientation, Theme, Tabs, Export & Native Share
 document.querySelectorAll<HTMLButtonElement>("[data-orient]").forEach((btn) => {
   btn.addEventListener("click", () => {
     state.orientation = (btn.dataset.orient as Orientation) || "portrait";
@@ -904,7 +1171,30 @@ document.querySelectorAll<HTMLButtonElement>(".tab-btn").forEach((btn) => {
 el("btn-export-pdf").addEventListener("click", () => exportPdf(state));
 el("btn-export-png").addEventListener("click", () => exportPosterPng(state));
 el("btn-export-docx").addEventListener("click", () => downloadDocx(state));
+el("btn-share-docx").addEventListener("click", async () => {
+  el("more-menu").removeAttribute("open");
+  const bytes = buildDocxUint8Array(state);
+  const slug = `${state.client_name || "client"}-${state.plan_name || "proposal"}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  const file = new File([bytes.buffer as ArrayBuffer], `${slug}.docx`, {
+    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ title: `${state.client_name || "Client"} Proposal`, files: [file] });
+      return;
+    } catch {
+      // User cancelled or unsupported
+    }
+  }
+  downloadDocx(state);
+});
+
 el("btn-load-sample").addEventListener("click", () => {
+  el("more-menu").removeAttribute("open");
+  loadedParsedQuotes = [];
   state = structuredClone(SAMPLE_STATE);
   el("decode-status").textContent = "Loaded Miss Pei 3-option i-Great Evo matrix sample.";
   syncInputsFromState();
@@ -934,29 +1224,17 @@ async function copyTextSafe(text: string, btn: HTMLElement, defaultLabel: string
   setTimeout(() => (btn.textContent = defaultLabel), 1600);
 }
 
-el("btn-save-draft").addEventListener("click", () => {
-  try {
-    localStorage.setItem("jpos_v2_draft", JSON.stringify(state));
-    el("decode-status").textContent = "Draft saved locally.";
-  } catch (err) {
-    el("decode-status").textContent = `Could not save draft: ${err instanceof Error ? err.message : String(err)}`;
-  }
-});
-
-el("btn-load-draft").addEventListener("click", () => {
-  try {
-    const raw = localStorage.getItem("jpos_v2_draft");
-    if (!raw) {
-      el("decode-status").textContent = "No saved draft found.";
+async function shareTextOrCopy(text: string, btn: HTMLElement): Promise<void> {
+  if (navigator.share) {
+    try {
+      await navigator.share({ text });
       return;
+    } catch {
+      // Fall back to copy
     }
-    state = JSON.parse(raw) as ProposalState;
-    el("decode-status").textContent = "Draft loaded.";
-    syncInputsFromState();
-  } catch (err) {
-    el("decode-status").textContent = `Saved draft is corrupted: ${err instanceof Error ? err.message : String(err)}`;
   }
-});
+  await copyTextSafe(text, btn, "Share");
+}
 
 el("btn-copy-nb-prompt").addEventListener("click", () => {
   copyTextSafe(el<HTMLTextAreaElement>("nb-prompt-textarea").value, el("btn-copy-nb-prompt"), "Copy Prompt");
@@ -967,46 +1245,64 @@ el("btn-copy-en").addEventListener("click", () => {
 el("btn-copy-bm").addEventListener("click", () => {
   copyTextSafe(el("pitch-bm-pre").textContent || "", el("btn-copy-bm"), "Copy BM");
 });
+el("btn-share-en").addEventListener("click", () => {
+  shareTextOrCopy(el("pitch-en-pre").textContent || "", el("btn-share-en"));
+});
+el("btn-share-bm").addEventListener("click", () => {
+  shareTextOrCopy(el("pitch-bm-pre").textContent || "", el("btn-share-bm"));
+});
 
 window.addEventListener("resize", () => {
   if (activeTab === "sheet") scaleSheetToViewport();
+  renderPresentSheet();
 });
 
-// Init
-const params = new URLSearchParams(window.location.search);
-const qTheme = params.get("theme") || localStorage.getItem("jay_studio_theme") || "dark";
-setTheme(qTheme === "light" ? "light" : "dark");
+// Init (with IndexedDB auto-restore)
+async function boot(): Promise<void> {
+  const params = new URLSearchParams(window.location.search);
+  const qTheme = params.get("theme") || localStorage.getItem("jay_studio_theme") || "dark";
+  setTheme(qTheme === "light" ? "light" : "dark");
 
-const savedAdvisor = localStorage.getItem("jpos_advisor_name");
-if (savedAdvisor) state.advisor_name = savedAdvisor;
-const savedPhone = localStorage.getItem("jpos_agency_phone");
-if (savedPhone) state.agency_phone = savedPhone;
-const savedAddr = localStorage.getItem("jpos_agency_address");
-if (savedAddr) state.agency_address = savedAddr;
+  if (params.get("sample") !== "1") {
+    const saved = await loadActiveState();
+    if (saved && Array.isArray(saved.options)) {
+      state = saved;
+    }
+  }
 
-if (
-  "serviceWorker" in navigator &&
-  (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")
-) {
-  navigator.serviceWorker.register("./sw.js").catch(() => {});
+  const savedAdvisor = localStorage.getItem("jpos_advisor_name");
+  if (savedAdvisor) state.advisor_name = savedAdvisor;
+  const savedPhone = localStorage.getItem("jpos_agency_phone");
+  if (savedPhone) state.agency_phone = savedPhone;
+  const savedAddr = localStorage.getItem("jpos_agency_address");
+  if (savedAddr) state.agency_address = savedAddr;
+
+  if (
+    "serviceWorker" in navigator &&
+    (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")
+  ) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+
+  const qOrient = params.get("orient");
+  if (qOrient === "landscape" || qOrient === "portrait") state.orientation = qOrient;
+  const qLang = params.get("lang");
+  if (qLang === "bm" || qLang === "en") state.doc_lang = qLang;
+
+  const qMode = params.get("mode");
+  if (qMode === "wide" || params.get("wide") === "1") {
+    document.body.classList.add("wide-preview");
+    document.querySelectorAll<HTMLButtonElement>("[data-view-mode]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.viewMode === "wide")
+    );
+  }
+  syncInputsFromState();
+
+  const qTab = params.get("tab");
+  if (qTab && ["sheet", "poster", "pitch"].includes(qTab)) {
+    const tBtn = document.querySelector<HTMLButtonElement>(`.tab-btn[data-tab="${qTab}"]`);
+    if (tBtn) tBtn.click();
+  }
 }
 
-const qOrient = params.get("orient");
-if (qOrient === "landscape" || qOrient === "portrait") state.orientation = qOrient;
-const qLang = params.get("lang");
-if (qLang === "bm" || qLang === "en") state.doc_lang = qLang;
-
-const qMode = params.get("mode");
-if (qMode === "wide" || params.get("wide") === "1") {
-  document.body.classList.add("wide-preview");
-  document.querySelectorAll<HTMLButtonElement>("[data-view-mode]").forEach((b) =>
-    b.classList.toggle("active", b.dataset.viewMode === "wide")
-  );
-}
-syncInputsFromState();
-
-const qTab = params.get("tab");
-if (qTab && ["sheet", "poster", "pitch"].includes(qTab)) {
-  const tBtn = document.querySelector<HTMLButtonElement>(`.tab-btn[data-tab="${qTab}"]`);
-  if (tBtn) tBtn.click();
-}
+boot();

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0B1316" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -22,49 +22,76 @@
           <div class="brand-badge">JPOS</div>
           <div>
             <div class="brand-title">JPOS | Icon Legacy Quotation Studio</div>
-            <div class="brand-sub">Offline MPOS PDF Decoder (Up to 5 Files) | Visual Matrix | Word + PDF + Nano Banana Brief</div>
+            <div class="brand-sub">Offline MPOS PDF Decoder | Multi-Plan Matrix | iPad Present Mode</div>
           </div>
         </div>
 
         <div class="toolbar">
           <div class="segmented" aria-label="Orientation">
-            <button type="button" class="seg-btn active" data-orient="portrait">Portrait A4</button>
-            <button type="button" class="seg-btn" data-orient="landscape">Landscape A4</button>
+            <button type="button" class="seg-btn active" data-orient="portrait">Portrait</button>
+            <button type="button" class="seg-btn" data-orient="landscape">Landscape</button>
           </div>
           <div class="segmented" aria-label="Language">
             <button type="button" class="seg-btn active" id="btn-lang-en" data-lang-opt="en">EN</button>
             <button type="button" class="seg-btn" id="btn-lang-bm" data-lang-opt="bm">BM</button>
           </div>
-          <div class="segmented" aria-label="Workspace Layout">
-            <button type="button" class="seg-btn active" id="btn-split-preview" data-view-mode="split">Split View</button>
-            <button type="button" class="seg-btn" id="btn-wide-preview" data-view-mode="wide">Wide Preview</button>
-          </div>
-          <div class="segmented" aria-label="Theme">
-            <button type="button" class="seg-btn active" id="btn-dark" data-theme-opt="dark">Dark</button>
-            <button type="button" class="seg-btn" id="btn-light" data-theme-opt="light">Light</button>
-          </div>
-          <button type="button" id="btn-load-sample" class="btn">Load Sample</button>
-          <button type="button" id="btn-reset-all" class="btn btn-reset-soft">Reset All</button>
-          <button type="button" id="btn-save-draft" class="btn">Save Draft</button>
-          <button type="button" id="btn-load-draft" class="btn">Load Draft</button>
-          <button type="button" id="btn-export-docx" class="btn btn-amber">Export Word (.docx)</button>
-          <button type="button" id="btn-export-pdf" class="btn btn-primary">Export PDF</button>
+          <button type="button" id="btn-open-quotes" class="btn">Quotes</button>
+          <button type="button" id="btn-present" class="btn btn-present">Present</button>
+          <button type="button" id="btn-export-docx" class="btn btn-amber">Word</button>
+          <button type="button" id="btn-export-pdf" class="btn btn-primary">PDF</button>
+          <details id="more-menu" class="more-menu">
+            <summary class="btn" aria-label="More options">&#8943;</summary>
+            <div class="more-popover">
+              <div class="more-row">
+                <span>Layout</span>
+                <div class="segmented">
+                  <button type="button" class="seg-btn active" id="btn-split-preview" data-view-mode="split">Split</button>
+                  <button type="button" class="seg-btn" id="btn-wide-preview" data-view-mode="wide">Wide</button>
+                </div>
+              </div>
+              <div class="more-row">
+                <span>Theme</span>
+                <div class="segmented">
+                  <button type="button" class="seg-btn active" id="btn-dark" data-theme-opt="dark">Dark</button>
+                  <button type="button" class="seg-btn" id="btn-light" data-theme-opt="light">Light</button>
+                </div>
+              </div>
+              <div class="more-divider"></div>
+              <button type="button" id="btn-share-docx" class="more-item">Share Word (.docx) via iPad / OS</button>
+              <button type="button" id="btn-load-sample" class="more-item">Load Sample (3-Option Evo)</button>
+              <button type="button" id="btn-reset-all" class="more-item more-danger">Reset All...</button>
+            </div>
+          </details>
         </div>
       </header>
     </div>
 
     <main class="workspace">
       <!-- LEFT EDITOR PANE -->
-      <section class="editor-pane">
+      <section class="editor-pane" id="editor-pane">
+        <nav class="step-jump-bar" aria-label="Jump to step">
+          <button type="button" class="step-pill" data-jump="step-1">1. PDFs</button>
+          <button type="button" class="step-pill" data-jump="step-2">2. Profile</button>
+          <button type="button" class="step-pill" data-jump="step-3">3. Options</button>
+          <button type="button" class="step-pill" data-jump="step-4">4. Matrix</button>
+          <button type="button" class="step-pill" data-jump="step-5">5. Notes</button>
+        </nav>
+
         <!-- 1. MPOS PDF Dropzone (Up to 5 PDFs) -->
-        <div class="section-block">
-          <div class="sec-head">
+        <details class="section-block step-accordion" id="step-1" open>
+          <summary class="sec-head step-summary">
             <div>
               <div class="sec-kicker">STEP 1 | OFFLINE PDF DECODER</div>
               <h2 class="sec-title">Drop 1 to 5 Great Eastern MPOS PDFs</h2>
             </div>
-            <button type="button" id="btn-clear-pdfs" class="btn btn-sm">Clear</button>
-          </div>
+            <div class="step-head-actions" onclick="event.stopPropagation()">
+              <div class="segmented" aria-label="Upload mode">
+                <button type="button" class="seg-btn active" data-upload-mode="replace">Replace</button>
+                <button type="button" class="seg-btn" data-upload-mode="append">+ Add Col</button>
+              </div>
+              <button type="button" id="btn-clear-pdfs" class="btn btn-sm">Clear</button>
+            </div>
+          </summary>
           <div id="dropzone" class="dropzone" tabindex="0">
             <strong>Drop up to 5 MPOS PDF files here, or click to select</strong>
             <p>Decodes shifted Great Eastern PDF text locally on your device (RM0 API cost, private).</p>
@@ -77,17 +104,17 @@
             <summary>Decoded PDF Raw Inspector (Pages 1 &amp; 2)</summary>
             <pre id="raw-preview-text"></pre>
           </details>
-        </div>
+        </details>
 
         <!-- 2. Client & Plan Details -->
-        <div class="section-block">
-          <div class="sec-head">
+        <details class="section-block step-accordion" id="step-2" open>
+          <summary class="sec-head step-summary">
             <div>
               <div class="sec-kicker">STEP 2 | PROFILE &amp; PRODUCT</div>
               <h2 class="sec-title">Client &amp; Plan Details</h2>
             </div>
             <span id="line-pill" class="comp-badge comp-PASS">Great Eastern Takaful</span>
-          </div>
+          </summary>
           <datalist id="plan-presets">
             <option value="i-Great Evo"></option>
             <option value="i-Great Evo (i-Medi Shield)"></option>
@@ -187,28 +214,28 @@
               <div class="field full"><label for="f-agency-address">Office Address</label><input type="text" id="f-agency-address" /></div>
             </div>
           </div>
-        </div>
+        </details>
 
         <!-- 3. Option Columns (1 to 5 Options) -->
-        <div class="section-block">
-          <div class="sec-head">
+        <details class="section-block step-accordion" id="step-3" open>
+          <summary class="sec-head step-summary">
             <div>
               <div class="sec-kicker">STEP 3 | SIDE-BY-SIDE COLUMNS</div>
               <h2 class="sec-title">Option Columns (Up to 5)</h2>
             </div>
-            <button type="button" id="btn-add-option" class="btn btn-sm">+ Add Option</button>
-          </div>
+            <button type="button" id="btn-add-option" class="btn btn-sm" onclick="event.stopPropagation()">+ Add Option</button>
+          </summary>
           <div id="options-list" class="options-editor-grid"></div>
-        </div>
+        </details>
 
         <!-- 4. Unified Side-by-Side Matrix Editor -->
-        <div class="section-block">
-          <div class="sec-head">
+        <details class="section-block step-accordion" id="step-4" open>
+          <summary class="sec-head step-summary">
             <div>
               <div class="sec-kicker">STEP 4 | VISUAL GAP MATRIX</div>
               <h2 class="sec-title">Unified Comparison Matrix</h2>
             </div>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <div class="step-head-actions" onclick="event.stopPropagation()">
               <button type="button" id="btn-med-signature" class="btn btn-sm">+ i-Medi Signature</button>
               <button type="button" id="btn-med-evolusi" class="btn btn-sm">+ i-Medi Evolusi</button>
               <button type="button" id="btn-med-shield" class="btn btn-sm">+ i-Medi Shield (2026)</button>
@@ -216,7 +243,7 @@
               <button type="button" id="btn-rebuild-matrix" class="btn btn-sm">Rebuild from PDFs</button>
               <button type="button" id="btn-add-matrix-row" class="btn btn-sm btn-primary">+ Add Row</button>
             </div>
-          </div>
+          </summary>
           <div class="cv-year-bar">
             <span class="cv-year-bar-lbl">Cash Value Years (Auto-Populate)</span>
             <div class="cv-year-controls">
@@ -232,32 +259,29 @@
             <option value="Plan Overview"></option>
             <option value="Protection & Benefits"></option>
             <option value="Medical & Hospitalization"></option>
-            <option value="Medical Card Coverage (i-Medi Signature)"></option>
-            <option value="Medical Card Coverage (i-Medi Evolusi)"></option>
-            <option value="Medical Card Coverage (i-Medi Shield 2026)"></option>
             <option value="Projected Cash Value @ 5% p.a. (Non-Guaranteed)"></option>
           </datalist>
           <datalist id="mx-deductible-list">
-            <option value="RM500 / certificate year"></option>
-            <option value="RM500 / disability"></option>
-            <option value="RM3,000 / certificate year"></option>
-            <option value="RM20,000 / certificate year (Auto-Drop to RM500 at Age 60)"></option>
-            <option value="RM500 @ TGJ / RM1,000 Non-TGJ"></option>
+            <option value="RM500 / Certificate Year"></option>
+            <option value="RM500 / Disability"></option>
+            <option value="RM3,000 / Certificate Year"></option>
+            <option value="RM20,000 / Certificate Year (Auto-Drop to RM500 at Age 60)"></option>
+            <option value="RM500 @ TGJ Hospital | RM1,000 @ Non-TGJ Hospital"></option>
             <option value="Zero Deductible"></option>
             <option value="N/A"></option>
           </datalist>
           <div id="matrix-edit-list" class="mx-card-list"></div>
-        </div>
+        </details>
 
         <!-- 5. Custom Notes & Campaign Strip -->
-        <div class="section-block">
-          <div class="sec-head">
+        <details class="section-block step-accordion" id="step-5" open>
+          <summary class="sec-head step-summary">
             <div>
               <div class="sec-kicker">STEP 5 | HIGHLIGHTS &amp; CAMPAIGN</div>
               <h2 class="sec-title">Custom Notes &amp; Promo Banner</h2>
             </div>
-            <button type="button" id="btn-add-custom" class="btn btn-sm">+ Add Note</button>
-          </div>
+            <button type="button" id="btn-add-custom" class="btn btn-sm" onclick="event.stopPropagation()">+ Add Note</button>
+          </summary>
           <div id="custom-fields-list" style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;"></div>
           <div class="form-grid">
             <div class="field full">
@@ -291,11 +315,11 @@
               <input type="text" id="f-campaign-bm" placeholder="Optional BM campaign text" />
             </div>
           </div>
-        </div>
+        </details>
       </section>
 
       <!-- RIGHT LIVE PREVIEW PANE -->
-      <section class="preview-pane">
+      <section class="preview-pane" id="preview-pane">
         <div class="preview-bar">
           <div class="tabs">
             <button type="button" class="tab-btn active" data-tab="sheet">1-Page Matrix (PDF / Word)</button>
@@ -303,15 +327,17 @@
             <button type="button" class="tab-btn" data-tab="pitch">WhatsApp Pitches (EN + BM)</button>
           </div>
           <div class="preview-bar-right">
+            <div class="segmented" id="zoom-step-seg" aria-label="Manual zoom">
+              <button type="button" class="seg-btn" id="btn-zoom-out" title="Zoom Out">-</button>
+              <button type="button" class="seg-btn" id="btn-zoom-reset" title="Reset Zoom">100%</button>
+              <button type="button" class="seg-btn" id="btn-zoom-in" title="Zoom In">+</button>
+            </div>
             <div class="segmented" id="zoom-mode-seg" aria-label="Preview zoom mode">
               <button type="button" class="seg-btn active" data-zoom-mode="width">Fit Width</button>
               <button type="button" class="seg-btn" data-zoom-mode="page">Fit Page</button>
             </div>
-
           </div>
         </div>
-
-
 
         <div id="preview-stage" class="preview-stage">
           <div id="tab-sheet-wrap" class="sheet-viewport">
@@ -365,7 +391,10 @@
                     <div class="sec-kicker">WHATSAPP NUMBER 1</div>
                     <h3 class="sec-title">English Copy (Natural)</h3>
                   </div>
-                  <button type="button" id="btn-copy-en" class="btn btn-sm btn-primary">Copy EN</button>
+                  <div style="display:flex; gap:6px;">
+                    <button type="button" id="btn-share-en" class="btn btn-sm">Share</button>
+                    <button type="button" id="btn-copy-en" class="btn btn-sm btn-primary">Copy EN</button>
+                  </div>
                 </div>
                 <pre id="pitch-en-pre"></pre>
               </div>
@@ -376,7 +405,10 @@
                     <div class="sec-kicker">WHATSAPP NUMBER 1</div>
                     <h3 class="sec-title">Bahasa Melayu Copy (Santai)</h3>
                   </div>
-                  <button type="button" id="btn-copy-bm" class="btn btn-sm btn-primary">Copy BM</button>
+                  <div style="display:flex; gap:6px;">
+                    <button type="button" id="btn-share-bm" class="btn btn-sm">Share</button>
+                    <button type="button" id="btn-copy-bm" class="btn btn-sm btn-primary">Copy BM</button>
+                  </div>
                 </div>
                 <pre id="pitch-bm-pre"></pre>
               </div>
@@ -385,7 +417,62 @@
         </div>
       </section>
     </main>
+
+    <!-- iPad / Mobile Sticky Bottom Bar (<1080px) -->
+    <nav class="mobile-bottom-bar" id="mobile-bottom-bar" aria-label="iPad Navigation">
+      <button type="button" class="mbb-btn active" data-mobile-pane="edit">Edit Quote</button>
+      <button type="button" class="mbb-btn" data-mobile-pane="preview">Live Preview</button>
+      <button type="button" class="mbb-btn mbb-present" id="btn-mobile-present">Present</button>
+    </nav>
   </div>
+
+  <!-- Fullscreen Client Present Mode Overlay -->
+  <div id="present-overlay" class="present-overlay hidden" role="dialog" aria-modal="true" aria-label="Client Presentation">
+    <div id="present-stage" class="present-stage">
+      <div id="present-sheet-host" class="present-sheet-host"></div>
+    </div>
+    <div class="present-hud">
+      <button type="button" id="btn-present-exit" class="ph-btn ph-exit">Exit</button>
+      <button type="button" id="btn-present-lang" class="ph-btn">EN / BM</button>
+      <button type="button" id="btn-present-orient" class="ph-btn">Portrait / Landscape</button>
+      <button type="button" id="btn-present-zout" class="ph-btn">-</button>
+      <button type="button" id="btn-present-zreset" class="ph-btn">Fit</button>
+      <button type="button" id="btn-present-zin" class="ph-btn">+</button>
+      <span class="ph-hint">Tap column to spotlight</span>
+    </div>
+  </div>
+
+  <!-- Multi-Client Saved Quotes Drawer (<dialog>) -->
+  <dialog id="quotes-dialog" class="jpos-dialog">
+    <div class="dlg-head">
+      <div>
+        <div class="sec-kicker">OFFLINE CLIENT LIBRARY (INDEXEDDB)</div>
+        <h3 class="sec-title">Saved Client Quotes</h3>
+      </div>
+      <button type="button" id="btn-close-quotes" class="btn btn-sm">Close</button>
+    </div>
+    <div class="dlg-save-row">
+      <input type="text" id="f-quote-title" placeholder="Quote name (e.g. Alya - Evo Signature vs Evolusi)" />
+      <button type="button" id="btn-save-quote-now" class="btn btn-primary">Save Current</button>
+    </div>
+    <input type="search" id="f-quote-search" class="dlg-search" placeholder="Search saved client quotes..." />
+    <div id="saved-quotes-list" class="saved-quotes-list"></div>
+  </dialog>
+
+  <!-- Reset All Confirmation Modal (<dialog>) -->
+  <dialog id="reset-dialog" class="jpos-dialog jpos-dialog-sm">
+    <div class="dlg-head">
+      <div>
+        <div class="sec-kicker">CONFIRM ACTION</div>
+        <h3 class="sec-title">Reset Current Workspace?</h3>
+      </div>
+    </div>
+    <p class="dlg-copy">This clears all decoded PDFs, client details, option columns, and matrix rows in the active workspace. Saved quotes in your Quotes library are not affected.</p>
+    <div class="dlg-actions">
+      <button type="button" id="btn-cancel-reset" class="btn">Cancel</button>
+      <button type="button" id="btn-confirm-reset" class="btn btn-danger">Yes, Reset Workspace</button>
+    </div>
+  </dialog>
 
   <div id="print-root"></div>
 
