@@ -561,11 +561,13 @@ export function buildSummarySheetHtml(state: ProposalState): string {
         ? `<tr><td colspan="${totalCols}" style="padding:16px;text-align:center;color:#334155;">${isBm ? "Tiada baris manfaat dipilih. Tambah baris di Langkah 4." : "No matrix rows added yet. Add a row in Step 4."}</td></tr>`
         : "";
 
+  const featRowBorder = theme.featText.toUpperCase() === "#FFFFFF" ? "rgba(255,255,255,0.42)" : theme.border;
   const themeVars = [
     `--th-banner-bg:${theme.bannerBg}`,
     `--th-banner-text:${theme.bannerText}`,
     `--th-feat-bg:${theme.featBg}`,
     `--th-feat-text:${theme.featText}`,
+    `--th-feat-border:${featRowBorder}`,
     `--th-header-bg:${theme.headerBg}`,
     `--th-header-text:${theme.headerText}`,
     `--th-rec-header-bg:${theme.recHeaderBg}`,

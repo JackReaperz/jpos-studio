@@ -1,4 +1,5 @@
 import "./styles.css";
+import Sortable from "sortablejs";
 import { JPOS_BRAND_ASSETS } from "./brand-assets";
 import { downloadDocx } from "./docx-exporter";
 import {
@@ -12,7 +13,6 @@ import {
   buildNanoBananaPrompt,
   buildSummarySheetHtml,
   buildWhatsAppPitches,
-  checkCompliance,
   exportPdf,
   exportPosterPng,
   getTerminology,
@@ -271,6 +271,7 @@ function renderMatrixEditor(): void {
       .join("");
     card.innerHTML = `
       <div class="mx-card-top">
+        <span class="mx-drag-handle" title="Drag to reorder row">&#8942;&#8942;</span>
         <input type="text" class="mx-sec-input" list="mx-section-list" placeholder="Section" data-mx-row="${rIdx}" data-mx-key="section" value="${escAttr(row.section || "Protection & Benefits")}" />
         <input type="text" class="mx-benefit-input" placeholder="Benefit / Feature Name" data-mx-row="${rIdx}" data-mx-key="label" value="${escAttr(row.label.replace(/\n/g, " ") || "")}" />
         <button type="button" class="btn btn-sm btn-danger" data-del-mx="${rIdx}" title="Remove row">x</button>
@@ -279,6 +280,22 @@ function renderMatrixEditor(): void {
     list.appendChild(card);
   });
 }
+
+Sortable.create(el("matrix-edit-list"), {
+  handle: ".mx-drag-handle",
+  animation: 150,
+  ghostClass: "mx-card-ghost",
+  onEnd(evt) {
+    const oldIdx = evt.oldIndex;
+    const newIdx = evt.newIndex;
+    if (oldIdx === undefined || newIdx === undefined || oldIdx === newIdx) return;
+    const [moved] = state.matrix_rows.splice(oldIdx, 1);
+    if (!moved) return;
+    state.matrix_rows.splice(newIdx, 0, moved);
+    renderMatrixEditor();
+    renderPreview();
+  },
+});
 
 function renderCustomFieldsEditor(): void {
   const box = el("custom-fields-list");
@@ -330,16 +347,6 @@ function renderPreview(): void {
   const pitches = buildWhatsAppPitches(state);
   el("pitch-en-pre").textContent = pitches.en;
   el("pitch-bm-pre").textContent = pitches.bm;
-
-  const sheetText = el("tab-sheet").textContent || "";
-  const compAll = checkCompliance(`${pitches.en}\n${pitches.bm}\n${sheetText}`, state.product_line);
-  const badge = el("compliance-badge");
-  badge.className = `comp-badge comp-${compAll.status}`;
-  badge.textContent = `Compliance: ${compAll.status}`;
-  el("compliance-findings").innerHTML = compAll.findings
-    .slice(0, 4)
-    .map((f) => `[${f.severity.toUpperCase()}] ${escHtml(f.message)}${f.match ? ` ("${escHtml(f.match)}")` : ""}`)
-    .join("<br />");
 }
 
 async function handleFiles(fileList: FileList | null): Promise<void> {

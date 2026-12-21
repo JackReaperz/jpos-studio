@@ -60,6 +60,8 @@ export interface MajestikMeta {
   maturity_booster_myr: number | null;
   maturity_total_low_myr: number | null;
   maturity_total_high_myr: number | null;
+  ib_bands?: Array<{ start: number; end: number; amount: number }>;
+  eeb_bands?: Array<{ year: number; amount: number }>;
 }
 
 export interface ParsedQuotation {

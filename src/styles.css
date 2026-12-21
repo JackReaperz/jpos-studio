@@ -364,9 +364,35 @@ body.wide-preview .editor-pane {
 }
 .mx-card-top {
   display: grid;
-  grid-template-columns: minmax(140px, 0.38fr) minmax(0, 0.62fr) 30px;
+  grid-template-columns: 24px minmax(130px, 0.36fr) minmax(0, 0.64fr) 30px;
   gap: 8px;
   align-items: center;
+}
+.mx-drag-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 28px;
+  color: var(--muted);
+  cursor: grab;
+  user-select: none;
+  font-size: 14px;
+  letter-spacing: -1px;
+  border-radius: 5px;
+  touch-action: none;
+}
+.mx-drag-handle:hover {
+  color: var(--teal);
+  background: var(--surface-subtle);
+}
+.mx-drag-handle:active {
+  cursor: grabbing;
+}
+.mx-card-ghost {
+  opacity: 0.45;
+  border-color: var(--teal) !important;
+  border-style: dashed !important;
 }
 .mx-card-top input {
   width: 100%;
@@ -794,6 +820,8 @@ body.wide-preview .editor-pane {
   font-weight: 700;
   color: var(--th-feat-text) !important;
   background: var(--th-feat-bg);
+  border-top-color: var(--th-feat-border, var(--th-border)) !important;
+  border-bottom-color: var(--th-feat-border, var(--th-border)) !important;
   padding-left: 10px !important;
 }
 td.is-rec-col { background: var(--th-row-tint); }

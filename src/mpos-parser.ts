@@ -83,6 +83,7 @@ function groupRowsByY(items: PdfTextItem[], tolerance = 4.5): YRow[] {
 }
 
 function getFieldAfterLabel(rows: YRow[], labelRegex: RegExp): string {
+  const rightColStopRe = /^(?:Contribution|Premium)\s*Mode|^Term\s+of\s+Certificate/i;
   for (const row of rows) {
     const idx = row.items.findIndex((it) => labelRegex.test(it.text));
     if (idx === -1) continue;
@@ -91,15 +92,18 @@ function getFieldAfterLabel(rows: YRow[], labelRegex: RegExp): string {
     if (sameItemColon && sameItemColon[1].trim()) {
       return sameItemColon[1].trim();
     }
-    const rest = row.items
-      .slice(idx + 1)
-      .filter((it) => it.x < 340 && it.x > labelItem.x)
-      .map((it) => it.text.replace(/^:\s*/, "").trim())
-      .filter(Boolean);
+    const rest: string[] = [];
+    for (const it of row.items.slice(idx + 1)) {
+      if (it.x >= 300 || rightColStopRe.test(it.text.trim())) break;
+      if (it.x <= labelItem.x) continue;
+      const cleaned = it.text.replace(/^:\s*/, "").trim();
+      if (cleaned) rest.push(cleaned);
+    }
     if (rest.length > 0) return rest.join(" ").replace(/^:\s*/, "").trim();
 
     const rightAny = row.items
       .slice(idx + 1)
+      .filter((it) => !rightColStopRe.test(it.text.trim()))
       .map((it) => it.text.replace(/^:\s*/, "").trim())
       .filter(Boolean);
     if (rightAny.length > 0) return rightAny[0];
@@ -590,6 +594,41 @@ function pickCashValueMilestones(dataRows: CashValueRow[]): CashValueMilestone[]
   return picked.slice(0, 6);
 }
 
+function extractMajestikBoosters(reader: { pageCount: number; readPageItems(p: number): PdfTextItem[] }) {
+  const ibBands: Array<{ start: number; end: number; amount: number }> = [];
+  const eebBands: Array<{ year: number; amount: number }> = [];
+  const maxP = Math.min(reader.pageCount, 8);
+  for (let p = 3; p < maxP; p++) {
+    const items = reader.readPageItems(p);
+    const full = items.map((i) => i.text).join(" ");
+    if (!/Investment\s+Booster\s+every\s+year|Early\s+Enhancer\s+Bonus/i.test(full)) continue;
+    const ibHdr = items.find((i) => /Investment\s+Booster\s+every\s+year/i.test(i.text));
+    const eebHdr = items.find((i) => /Early\s+Enhancer\s+Bonus/i.test(i.text));
+    if (ibHdr) {
+      const bandItems = items.filter((i) => i.x < 180 && i.y <= ibHdr.y + 12 && i.y >= ibHdr.y - 60);
+      for (const bi of bandItems) {
+        const m = bi.text.match(/Year\s+(\d+)\s+to\s+(\d+)\s*:\s*RM\s*([\d,]+(?:\.\d+)?)/i);
+        if (m) {
+          const amt = cleanNumber(m[3]);
+          if (amt !== null) ibBands.push({ start: Number(m[1]), end: Number(m[2]), amount: amt });
+        }
+      }
+    }
+    if (eebHdr) {
+      const eebItems = items.filter((i) => i.x < 180 && i.y <= eebHdr.y + 15 && i.y >= eebHdr.y - 40);
+      for (const ei of eebItems) {
+        const m = ei.text.match(/Year\s+(\d+)\s*:\s*RM\s*([\d,]+(?:\.\d+)?)/i);
+        if (m) {
+          const amt = cleanNumber(m[2]);
+          if (amt !== null) eebBands.push({ year: Number(m[1]), amount: amt });
+        }
+      }
+    }
+    if (ibBands.length > 0 || eebBands.length > 0) break;
+  }
+  return { ibBands, eebBands };
+}
+
 export function detectPlanTheme(planName?: string, riders?: RiderItem[]): SinglePlanTheme {
   const p = String(planName || "").toLowerCase();
   const riderStr = (Array.isArray(riders) ? riders : [])
@@ -600,8 +639,8 @@ export function detectPlanTheme(planName?: string, riders?: RiderItem[]): Single
   if (/mega\s*plus/i.test(p)) return "megaplus";
   if (/nova/i.test(p)) return "nova";
   if (/majestik/i.test(p)) return "majestik";
-  if (/signature/i.test(p) || /signature/i.test(riderStr)) return "signature";
-  if (/evolusi|\bmevo\b/i.test(p) || /evolusi|\bmevo\b/i.test(riderStr)) return "evolusi";
+  if (/signature|\bmesi\d*\b/i.test(p) || /signature|\bmesi\d*\b/i.test(riderStr)) return "signature";
+  if (/evolusi|\bmevo\d*\b/i.test(p) || /evolusi|\bmevo\d*\b/i.test(riderStr)) return "evolusi";
   return "shield";
 }
 
@@ -784,6 +823,11 @@ export async function parsePdfArrayBuffer(
         maturity_total_high_myr: null,
       };
     }
+    if (majestikMeta) {
+      const boosters = extractMajestikBoosters(reader);
+      if (boosters.ibBands.length > 0) majestikMeta.ib_bands = boosters.ibBands;
+      if (boosters.eebBands.length > 0) majestikMeta.eeb_bands = boosters.eebBands;
+    }
 
     const planTheme = detectPlanTheme(planName, benefitParsed.riders);
 
@@ -791,7 +835,7 @@ export async function parsePdfArrayBuffer(
     let medicalAnnualLimit = "";
     let medicalDeductible = "";
     const hasMedicalRider = benefitParsed.riders.some((r) =>
-      /i-?medi|medishield|mevo|evolusi|signature|medical card/i.test(r.name)
+      /i-?medi|medishield|mevo|mesi|evolusi|signature|medical card/i.test(r.name)
     );
     if (hasMedicalRider) {
       for (let p = 3; p < reader.pageCount; p++) {
@@ -843,7 +887,7 @@ export async function parsePdfArrayBuffer(
         );
       } else if (/\bT\s*P(?:CI|P)\b|\bIL\s*PDD\b|Provider|Waiver|Payor/i.test(r.name)) {
         highlights.push("Waiver of Contribution Included");
-      } else if (/i-?medi|mevo|evolusi|signature|medical card/i.test(r.name)) {
+      } else if (/i-?medi|medishield|mevo|mesi|evolusi|signature|medical card/i.test(r.name)) {
         const rb = Number(r.sum_covered_myr)
           ? `RM${Number(r.sum_covered_myr).toLocaleString("en-MY")}/day R&B`
           : "Medical Card";
@@ -925,7 +969,7 @@ function classifyRiderBucket(name: string, isConv: boolean): { key: string; labe
         : "Critical Illness Coverage (50 Illnesses)",
     };
   }
-  if (/i-?medi|medishield|\bt\s*mevo|\bmevo\d*|evolusi|signature|medical card/i.test(n)) {
+  if (/i-?medi|medishield|\bt\s*mevo|\bmevo\d*|\bt\s*mesi|\bmesi\d*|evolusi|signature|medical card/i.test(n)) {
     return { key: "medical_card", label: "Room & Board" };
   }
   if (/\bt\s*hb\b|hospitali[sz]ation\s+benefit|hospital\s+cash/i.test(n)) {
@@ -1094,13 +1138,13 @@ export function buildComparisonMatrix(
     });
   });
 
-  // 3. Per-column accurate Protection & Benefits rows
+  // 3. Per-column accurate Protection & Benefits rows (plain English, crystal clear for prospects)
   rows.push({
     section: "Protection & Benefits",
     label: anyNovaOrChinta || anyMegaPlus ? "Death or TPD (Hibah)" : "Death or Total Permanent Disability",
     values: opts.map((o, idx) => {
       if (optThemes[idx] === "majestik") {
-        return "Prevailing Sum Covered\n(105% Paid less IB; Yr 1-2 Refund)";
+        return "Yr 1 - 2: Full Refund of Contributions Paid\nYr 3+: 105% of Contributions Paid or Cash Value (whichever is higher)";
       }
       return fmtRmSimple(o.sum_covered_myr) || "-";
     }),
@@ -1121,17 +1165,37 @@ export function buildComparisonMatrix(
   if (anyMegaPlus || anyMajestik) {
     rows.push({
       section: "Protection & Benefits",
-      label: "Accidental Death\n(MY / Public Conveyance / Overseas)",
+      label: "Accidental Death - Malaysia",
       values: opts.map((o, idx) => {
         if (optThemes[idx] === "megaplus") {
           const sc = Number(o.sum_covered_myr) || 0;
-          return sc > 0
-            ? `MY: ${fmtRmSimple(sc)}\nPublic Conveyance: ${fmtRmSimple(sc * 2)}\nOverseas: ${fmtRmSimple(sc * 3)}`
-            : "";
+          return sc > 0 ? `${fmtRmSimple(sc)} (100%)` : "";
         }
-        if (optThemes[idx] === "majestik") {
-          return "100% MY\n300% Public Conveyance & Overseas";
+        if (optThemes[idx] === "majestik") return "2x Death Benefit (100% Extra)";
+        return "";
+      }),
+    });
+    rows.push({
+      section: "Protection & Benefits",
+      label: "Accidental Death - Public Conveyance",
+      values: opts.map((o, idx) => {
+        if (optThemes[idx] === "megaplus") {
+          const sc = Number(o.sum_covered_myr) || 0;
+          return sc > 0 ? `${fmtRmSimple(sc * 2)} (200%)` : "";
         }
+        if (optThemes[idx] === "majestik") return "4x Death Benefit (300% Extra)";
+        return "";
+      }),
+    });
+    rows.push({
+      section: "Protection & Benefits",
+      label: "Accidental Death - Outside Malaysia",
+      values: opts.map((o, idx) => {
+        if (optThemes[idx] === "megaplus") {
+          const sc = Number(o.sum_covered_myr) || 0;
+          return sc > 0 ? `${fmtRmSimple(sc * 3)} (300%)` : "";
+        }
+        if (optThemes[idx] === "majestik") return "4x Death Benefit (300% Extra)";
         return "";
       }),
     });
@@ -1140,25 +1204,45 @@ export function buildComparisonMatrix(
   if (anyMajestik) {
     rows.push({
       section: "Protection & Benefits",
-      label: "Early Enhancer Bonus (Non-Guaranteed)",
-      values: opts.map((_, idx) =>
-        optThemes[idx] === "majestik" ? "5% of Annual Basic Contribution (Yr 1-2)" : ""
-      ),
+      label: "Yearly Cash Payouts (Investment Booster)",
+      values: opts.map((o, idx) => {
+        if (optThemes[idx] !== "majestik") return "";
+        const bands = o.majestik_meta?.ib_bands || [];
+        if (bands.length > 0) {
+          let total = 0;
+          const lines = bands.map((b) => {
+            const yrs = b.end - b.start + 1;
+            const sub = b.amount * yrs;
+            total += sub;
+            return `Yr ${b.start} - ${b.end}: ${fmtRmSimple(b.amount)}/yr x ${yrs} yrs = ${fmtRmSimple(sub)}`;
+          });
+          lines.push(`Total Yearly Boosters = ${fmtRmSimple(total)}`);
+          return lines.join("\n");
+        }
+        return "Yearly cash booster credited every certificate year";
+      }),
     });
     rows.push({
       section: "Protection & Benefits",
-      label: "Investment Booster (IB)",
-      values: opts.map((_, idx) =>
-        optThemes[idx] === "majestik" ? "Yearly payout from PIA into PUA (per schedule)" : ""
-      ),
+      label: "Early Enhancer Bonus (Yr 1 - 2)",
+      values: opts.map((o, idx) => {
+        if (optThemes[idx] !== "majestik") return "";
+        const eebs = o.majestik_meta?.eeb_bands || [];
+        if (eebs.length > 0) {
+          const total = eebs.reduce((acc, e) => acc + e.amount, 0);
+          const parts = eebs.map((e) => `Yr ${e.year}: ${fmtRmSimple(e.amount)}`).join(" + ");
+          return `${parts} = ${fmtRmSimple(total)} (Non-Guaranteed)`;
+        }
+        return "5% of Annual Basic Contribution in Yr 1 & Yr 2 (Non-Guaranteed)";
+      }),
     });
     if (opts.some((o) => o.majestik_meta?.maturity_booster_myr)) {
       rows.push({
         section: "Protection & Benefits",
-        label: "Maturity Booster (Non-Guaranteed)",
+        label: "Additional Maturity Booster",
         values: opts.map((o, idx) =>
           optThemes[idx] === "majestik" && o.majestik_meta?.maturity_booster_myr
-            ? `${fmtRmSimple(o.majestik_meta.maturity_booster_myr)} (upon maturity)`
+            ? `${fmtRmSimple(o.majestik_meta.maturity_booster_myr)} payable upon maturity (Non-Guaranteed)`
             : ""
         ),
       });
