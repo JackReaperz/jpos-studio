@@ -1,4 +1,5 @@
-import { openPdfWithOxide, redactNric, type PdfTextItem } from "./pdf-engine";
+import { combined, multiply, add } from "./money";
+import { openPdfWithOxide, redactNric, type PdfTextItem, type PdfDocumentReader } from "./pdf-engine";
 import type {
   CashValueMilestone,
   CashValueRow,
@@ -134,7 +135,7 @@ function parseNotesLegend(items: PdfTextItem[], page3Items: PdfTextItem[]): Reco
   if (notesItem) {
     const rows = groupRowsByY(
       items.filter((it) => it.y < notesItem.y && it.y > notesItem.y - 90),
-      4.5
+      4.5,
     );
     for (const row of rows) {
       const joined = row.items.map((i) => i.text).join(" ");
@@ -147,7 +148,10 @@ function parseNotesLegend(items: PdfTextItem[], page3Items: PdfTextItem[]): Reco
   if (Array.isArray(page3Items) && page3Items.length > 0) {
     const p3Rows = groupRowsByY(page3Items, 4.5);
     for (const row of p3Rows) {
-      const joined = row.items.map((i) => i.text).join(" ").trim();
+      const joined = row.items
+        .map((i) => i.text)
+        .join(" ")
+        .trim();
       if (/^\^|^\*|Subject to terms|PIDM|PRODUCT DISCLOSURE/i.test(joined)) break;
       const m = joined.match(/^([A-Z][A-Z0-9\s-]{1,14}?)\s*:\s*(.+)$/);
       if (m) {
@@ -190,7 +194,7 @@ function inRange(item: PdfTextItem, range: [number, number] | null): boolean {
 function pickNumericItem(
   items: PdfTextItem[],
   range: [number, number] | null,
-  pickRightmost: boolean
+  pickRightmost: boolean,
 ): PdfTextItem | null {
   if (!range) return null;
   const matches = items.filter((i) => inRange(i, range) && cleanNumber(i.text) !== null);
@@ -198,11 +202,7 @@ function pickNumericItem(
   return pickRightmost ? matches[matches.length - 1] : matches[0];
 }
 
-function parseBenefitTable(
-  items: PdfTextItem[],
-  legendMap: Record<string, string>,
-  planName: string
-) {
+function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string, string>, planName: string) {
   const tableHdr = items.find((it) => /BENEFIT\s*TABLE/i.test(it.text));
   const totalItem = items.find((it) => /^Total\s*\(RM\)/i.test(it.text));
   if (!tableHdr) {
@@ -228,10 +228,10 @@ function parseBenefitTable(
   const covTermHdr = headerItems.find(
     (i) =>
       (/^Coverage$/i.test(i.text.trim()) && (!payTermHdr || i.x > payTermHdr.x + 20)) ||
-      (!payTermHdr && /^Term$/i.test(i.text.trim()) && i.x > 110)
+      (!payTermHdr && /^Term$/i.test(i.text.trim()) && i.x > 110),
   );
   const benefitHdr = headerItems.find(
-    (i) => /Benefit\s*Amount|^Benefit$/i.test(i.text.trim()) && (!covTermHdr || i.x > covTermHdr.x + 20)
+    (i) => /Benefit\s*Amount|^Benefit$/i.test(i.text.trim()) && (!covTermHdr || i.x > covTermHdr.x + 20),
   );
   const annualHdr = headerItems.find((i) => /^Annualised/i.test(i.text.trim()) || /^Annual$/i.test(i.text.trim()));
   const loadingHdrs = headerItems
@@ -244,14 +244,11 @@ function parseBenefitTable(
     : covTermHdr
       ? Math.max(95, covTermHdr.x - 10)
       : 125;
-  const payTermRange: [number, number] | null =
-    payTermHdr && covTermHdr ? [leftColMaxX, covTermHdr.x + 12] : null;
+  const payTermRange: [number, number] | null = payTermHdr && covTermHdr ? [leftColMaxX, covTermHdr.x + 12] : null;
   const covTermRange: [number, number] =
     covTermHdr && benefitHdr ? [payTermRange ? payTermRange[1] : leftColMaxX, benefitHdr.x + 10] : [125, 172];
-  const benefitAmtRange: [number, number] =
-    benefitHdr && annualHdr ? [covTermRange[1], annualHdr.x - 20] : [172, 235];
-  const annualUpperX =
-    loadingHdrs.length > 0 ? loadingHdrs[0].x - 10 : monthlyHdr ? monthlyHdr.x - 50 : 315;
+  const benefitAmtRange: [number, number] = benefitHdr && annualHdr ? [covTermRange[1], annualHdr.x - 20] : [172, 235];
+  const annualUpperX = loadingHdrs.length > 0 ? loadingHdrs[0].x - 10 : monthlyHdr ? monthlyHdr.x - 50 : 315;
   const annualRange: [number, number] = [benefitAmtRange[1], Math.max(benefitAmtRange[1] + 40, annualUpperX)];
   const monthlyMinX = monthlyHdr
     ? Math.max(monthlyHdr.x - 15, loadingHdrs.length > 0 ? loadingHdrs[loadingHdrs.length - 1].x + 75 : 0)
@@ -297,7 +294,7 @@ function parseBenefitTable(
 
     if (
       /Basic Plan and|Annualised|Monthly|Contribution\^|Extra Loading|\(Years\)|\(RM\)|^Tax$|Covered$/i.test(
-        leftJoined
+        leftJoined,
       ) &&
       rightItems.every((i) => cleanNumber(i.text) === null)
     ) {
@@ -382,7 +379,10 @@ function parseBenefitTable(
 }
 
 function detectCashValueLayout(items: PdfTextItem[]): CashValueLayout {
-  const fullHeaderText = items.slice(0, 120).map((i) => i.text).join(" ");
+  const fullHeaderText = items
+    .slice(0, 120)
+    .map((i) => i.text)
+    .join(" ");
 
   if (
     /Table\s*1\s*:.*Mega\s*Plus/i.test(fullHeaderText) ||
@@ -390,7 +390,7 @@ function detectCashValueLayout(items: PdfTextItem[]): CashValueLayout {
   ) {
     const cashHdr = items.find((it) => it.x > 400 && /^Cash\s*Value$/i.test(it.text.trim()));
     const deathHdr = items.find(
-      (it) => it.x > 500 && /Death Benefits?/i.test(it.text) && (!cashHdr || it.x > cashHdr.x + 20)
+      (it) => it.x > 500 && /Death Benefits?/i.test(it.text) && (!cashHdr || it.x > cashHdr.x + 20),
     );
     const minX = cashHdr ? cashHdr.x - 35 : 540;
     const maxX = deathHdr ? deathHdr.x - 8 : 665;
@@ -426,6 +426,27 @@ function detectCashValueLayout(items: PdfTextItem[]): CashValueLayout {
 
   const colB = items.find((it) => /^\(B\)$/i.test(it.text.trim()));
   const annualCenter = colB ? colB.x : 85;
+
+  // PDF Oxide can combine the two scenario headings into a single run.
+  // Locate the printed totals from the first year row below the group header.
+  const total = items.find((t) => /^Total Surrender Value$/i.test(t.text.trim()));
+  if (total) {
+    const row = groupRowsByY(items, 3.5).find(
+      (r) => r.items[0]?.y < total.y && /^\d{1,2}\s*\/\s*\d{1,3}$/.test(r.items[0].text),
+    );
+    const cells = row?.items.filter((t) => t.x >= total.x - 5 && cleanNumber(t.text) !== null);
+    if (cells && cells.length >= 2) {
+      const [low, high] = cells;
+      return {
+        mode: "standard",
+        allowPlainYear: false,
+        annualPaidRange: [Math.max(48, annualCenter - 25), annualCenter + 35],
+        lowX: low.x,
+        highX: high.x,
+        colTol: (high.x - low.x) * 0.45,
+      };
+    }
+  }
 
   if (piaHdr && puaHdr && scenarios.length >= 4) {
     const last4 = scenarios.slice(-4);
@@ -464,7 +485,7 @@ function pickClosestNumeric(
   rowItems: PdfTextItem[],
   targetX: number,
   colTol: number,
-  minX?: number
+  minX?: number,
 ): { x: number; val: number } | null {
   let best: { x: number; val: number } | null = null;
   let bestDist = Infinity;
@@ -486,7 +507,7 @@ function extractCashValueRows(
   layout: CashValueLayout,
   ageNum: number | "",
   paymentTermYears: number | null,
-  baseAnnual: number
+  baseAnnual: number,
 ): CashValueRow[] {
   const rows = groupRowsByY(items, 3.5);
   const dataRows: CashValueRow[] = [];
@@ -512,9 +533,9 @@ function extractCashValueRows(
     const paidYears = paymentTermYears ? Math.min(year, paymentTermYears) : year;
     const totalPaid =
       annualPaid !== null && annualPaid > 0
-        ? Math.round(paidYears * annualPaid * 100) / 100
+        ? multiply(annualPaid, paidYears)
         : effectiveAnnual > 0
-          ? Math.round(paidYears * effectiveAnnual * 100) / 100
+          ? multiply(effectiveAnnual, paidYears)
           : 0;
 
     if (layout.mode === "split_pia_pua") {
@@ -527,8 +548,8 @@ function extractCashValueRows(
           year,
           age,
           total_paid_myr: totalPaid,
-          low_scenario_myr: Math.round(piaL.val + (puaL ? puaL.val : 0)),
-          high_scenario_myr: Math.round(piaH.val + (puaH ? puaH.val : 0)),
+          low_scenario_myr: combined(piaL.val, puaL?.val ?? 0),
+          high_scenario_myr: combined(piaH.val, puaH?.val ?? 0),
           pia_high_myr: piaH.val,
           pua_high_myr: puaH ? puaH.val : 0,
         });
@@ -541,7 +562,7 @@ function extractCashValueRows(
       row.items,
       layout.highX || 0,
       layout.colTol,
-      lowItem ? lowItem.x + 10 : undefined
+      lowItem ? lowItem.x + 10 : undefined,
     );
 
     if (lowItem !== null && highItem !== null) {
@@ -645,34 +666,61 @@ export function detectPlanTheme(planName?: string, riders?: RiderItem[], extraTe
   return "shield";
 }
 
-function formatDeductibleClean(rawText: string, theme: SinglePlanTheme): string {
+// Some layouts omit a payment-term column. Require an explicit illustration
+// calculation or a contribution-duration statement for the base certificate.
+function paymentYears(reader: PdfDocumentReader, plan: string, age: number | "", basic: number | null, charge: number) {
+  for (let page = 2; page < reader.pageCount; page++) {
+    const items = reader.readPageItems(page);
+    for (const item of items) {
+      const equation = item.text.match(/^RM\s*([\d,.]+)\s*x\s*(\d+)\s*years?\s*=\s*RM\s*([\d,.]+)/i);
+      if (
+        equation &&
+        basic &&
+        cleanNumber(equation[1]) === basic &&
+        multiply(basic, Number(equation[2])) === cleanNumber(equation[3])
+      )
+        return Number(equation[2]);
+      if (!age || !/mega\s*plus/i.test(plan) || !/^Duration:\s*Until the age of/i.test(item.text)) continue;
+      const above = items.filter((t) => t.y > item.y && t.y <= item.y + 30 && t.x >= item.x - 2);
+      if (
+        !above.some((t) => /^Contribution$/i.test(t.text)) ||
+        !above.some((t) => cleanNumber(t.text.match(/RM\s*([\d,.]+)/i)?.[1]) === charge)
+      )
+        continue;
+      const line = items
+        .filter((t) => Math.abs(t.y - item.y) < 3)
+        .map((t) => t.text)
+        .join(" ");
+      const end = line.match(/Until the age of\s*(\d+)\s*years/i);
+      if (end && Number(end[1]) > age) return Number(end[1]) - age;
+    }
+  }
+  return null;
+}
+
+function formatDeductibleClean(rawText: string): string {
   const txt = String(rawText || "");
   if (/\b(?:zero|no)\s+deductible\b/i.test(txt)) return "Zero Deductible";
 
   // Check for TGJ vs Non-TGJ dual deductible (common on i-Medi Signature)
-  const tgjMatch = txt.match(/RM\s*([\d,]+)[^.\n]{0,40}?(?:TGJ|The\s+Great\s+Journey)/i);
-  const nonTgjMatch = txt.match(/RM\s*([\d,]+)[^.\n]{0,40}?Non[-\s]?TGJ/i);
+  const tgjMatch = txt.match(/RM\s*([\d,]+)(?:(?!Non[-\s]?TGJ|RM\s*\d)[^.\n]){0,40}?(?:TGJ|The\s+Great\s+Journey)/i);
+  const nonTgjMatch = txt.match(/RM\s*([\d,]+)(?:(?!RM\s*\d)[^.\n]){0,40}?Non[-\s]?TGJ/i);
   if (tgjMatch && nonTgjMatch) {
     return `RM${tgjMatch[1]} @ TGJ Hospital\nRM${nonTgjMatch[1]} @ Non-TGJ Hospital`;
   }
 
+  if (nonTgjMatch) return "";
   const dedMatch = txt.match(
-    /RM\s*([\d,]+)\s*deductible(?:\s+per\s+(certificate\s+year|policy\s+year|disability|annum))?/i
+    /RM\s*([\d,]+)\s*deductible(?:\s+per\s+(certificate\s+year|policy\s+year|disability|annum))?/i,
   );
   if (dedMatch) {
     const per = dedMatch[2] ? ` / ${titleCasePhrase(dedMatch[2])}` : "";
-    if (theme === "signature" && dedMatch[1] === "1,000") {
-      return `RM500 @ TGJ Hospital\nRM1,000 @ Non-TGJ Hospital`;
-    }
     return `RM${dedMatch[1]}${per}`;
   }
   return "";
 }
 
-export async function parsePdfArrayBuffer(
-  arrayBuffer: ArrayBuffer,
-  filename?: string
-): Promise<ParsedQuotation> {
+export async function parsePdfArrayBuffer(arrayBuffer: ArrayBuffer, filename?: string): Promise<ParsedQuotation> {
   const reader = await openPdfWithOxide(arrayBuffer);
   try {
     if (reader.pageCount === 0) {
@@ -692,15 +740,19 @@ export async function parsePdfArrayBuffer(
     const p2Rows = groupRowsByY(page2Items, 4.5);
     const rawPlan = getFieldAfterLabel(p2Rows, /^Product Name/i);
     const planName =
-      rawPlan.replace(/^\d{4}\s+/, "").trim() ||
-      (p1Text.match(/Plan Name\s*:?\s*(.+)/i)?.[1] || "").trim();
+      rawPlan.replace(/^\d{4}\s+/, "").trim() || (p1Text.match(/Plan Name\s*:?\s*(.+)/i)?.[1] || "").trim();
     const typeOfPlan = getFieldAfterLabel(p2Rows, /^Type Of Plan/i);
     const paymentMode = getRightColumnField(p2Rows, /^(Contribution|Premium) Mode/i);
-    const clientName = getFieldAfterLabel(p2Rows, /^Name$/i);
+    const clientName = getFieldAfterLabel(p2Rows, /^Name(?:\s*:|$)/i);
     const gender = getFieldAfterLabel(p2Rows, /^Gender/i);
     const ageStr = getFieldAfterLabel(p2Rows, /^Age Next Birthday/i);
     const ageNum: number | "" = Number(ageStr) || "";
-    const smoker = getFieldAfterLabel(p2Rows, /^Smoker/i);
+    const status = getFieldAfterLabel(p2Rows, /^Smoker/i);
+    const smoker = /^(yes|smoker|ya|perokok|true)$/i.test(status)
+      ? "Yes"
+      : /^(no|non[- ]?smoker|tidak|bukan perokok|false)$/i.test(status)
+        ? "No"
+        : "";
     const occRaw = getFieldAfterLabel(p2Rows, /^Occupation Class/i);
     const occClass = occRaw ? (/class/i.test(occRaw) ? titleCasePhrase(occRaw) : `Class ${occRaw}`) : "";
 
@@ -712,6 +764,7 @@ export async function parsePdfArrayBuffer(
     const illustrationDate = formatIsoDate(dateRaw);
 
     const missingFields: string[] = [];
+    if (!isConventional && !/Great Eastern Takaful/i.test(combinedIntro)) missingFields.push("Product line");
     if (!planName) missingFields.push("Plan Name");
     if (!clientName) missingFields.push("Client Name");
     if (!ageNum) missingFields.push("Age (ANB)");
@@ -731,15 +784,14 @@ export async function parsePdfArrayBuffer(
     const certTermRaw = getRightColumnField(p2Rows, /^Term\s+of\s+Certificate/i);
     const certTermNum = cleanNumber(certTermRaw);
     const coverageTermYears = benefitParsed.coverageTermYears || certTermNum || null;
-    const paymentTermYears = benefitParsed.paymentTermYears || null;
+    const paymentTermYears =
+      benefitParsed.paymentTermYears ??
+      paymentYears(reader, planName, ageNum, benefitParsed.basicAnnual, benefitParsed.totalMonthly ?? 0);
+    if (paymentTermYears && coverageTermYears && paymentTermYears > coverageTermYears)
+      missingFields.push("Payment term");
 
-    let monthlyResolved = benefitParsed.totalMonthly || 0;
-    const annualResolved =
-      benefitParsed.totalAnnual || (monthlyResolved > 0 ? Math.round(monthlyResolved * 12 * 100) / 100 : 0);
-    if (monthlyResolved === 0 && annualResolved > 0) {
-      monthlyResolved = Math.round((annualResolved / 12) * 100) / 100;
-    }
-
+    const monthlyResolved = benefitParsed.totalMonthly ?? 0;
+    const annualResolved = benefitParsed.totalAnnual ?? 0;
     let coverageTerm = "";
     if (coverageTermYears) {
       if (ageNum) {
@@ -768,7 +820,10 @@ export async function parsePdfArrayBuffer(
     const candidatePages: Array<{ p: number; items: PdfTextItem[]; priority: number }> = [];
     for (let p = 2; p < maxScan; p++) {
       const items = reader.readPageItems(p);
-      const head = items.slice(0, 35).map((i) => i.text).join(" ");
+      const head = items
+        .slice(0, 35)
+        .map((i) => i.text)
+        .join(" ");
       if (/SUMMARY MARKETING ILLUSTRATION TABLE OF BASIC PLAN AND RIDERS/i.test(head)) {
         candidatePages.unshift({ p, items, priority: 1 });
         break;
@@ -795,11 +850,14 @@ export async function parsePdfArrayBuffer(
             if (mMat) {
               majestikMeta = {
                 ...mMat,
-                basic_annual_myr: benefitParsed.basicAnnual || annualResolved || 0,
+                basic_annual_myr: benefitParsed.basicAnnual ?? 0,
               };
             }
           }
-          const cpHead = cpItems.slice(0, 15).map((i) => i.text).join(" ");
+          const cpHead = cpItems
+            .slice(0, 15)
+            .map((i) => i.text)
+            .join(" ");
           if (/PRODUCT DISCLOSURE SHEET|BENEFIT TABLE/i.test(cpHead)) break;
           const moreRows = extractCashValueRows(cpItems, layout, ageNum, paymentTermYears, annualResolved);
           if (moreRows.length === 0) break;
@@ -818,11 +876,15 @@ export async function parsePdfArrayBuffer(
 
     if (!majestikMeta && /majestik/i.test(planName)) {
       majestikMeta = {
-        basic_annual_myr: benefitParsed.basicAnnual || annualResolved || 0,
+        basic_annual_myr: benefitParsed.basicAnnual ?? 0,
         maturity_booster_myr: null,
         maturity_total_low_myr: null,
         maturity_total_high_myr: null,
       };
+    }
+    if (/majestik/i.test(planName)) {
+      if (!benefitParsed.basicAnnual) missingFields.push("Basic annual contribution");
+      if (!majestikMeta?.maturity_total_high_myr) missingFields.push("Maturity value");
     }
     if (majestikMeta) {
       const boosters = extractMajestikBoosters(reader);
@@ -835,7 +897,7 @@ export async function parsePdfArrayBuffer(
     let medicalDeductible = "";
     let detectedMedVariant = "";
     const hasMedicalRider = benefitParsed.riders.some((r) =>
-      /i-?medi|medishield|mevo|meev|mev|mesi|evolusi|signature|medical card/i.test(r.name)
+      /i-?medi|medishield|mevo|meev|mev|mesi|evolusi|signature|medical card/i.test(r.name),
     );
     if (hasMedicalRider) {
       for (let p = 3; p < reader.pageCount; p++) {
@@ -850,17 +912,16 @@ export async function parsePdfArrayBuffer(
           const alMatch = fullTxt.match(/Overall\s+Annual\s+Limit\s*:\s*RM\s*([\d,]+)/i);
           if (alMatch) medicalAnnualLimit = `RM${alMatch[1]}`;
         }
-        if (!medicalDeductible) {
+        if (/Recommended Product/i.test(fullTxt)) {
           const recHdr = pItems.find((i) => /^Recommended\s+Product$/i.test(i.text.trim()));
-          const colItems = recHdr
-            ? pItems.filter((i) => i.x >= Math.max(95, recHdr.x - 30) && i.x < recHdr.x + 130)
-            : pItems;
+          if (!recHdr) continue;
+          const colItems = pItems.filter((i) => i.x >= Math.max(95, recHdr.x - 30) && i.x < recHdr.x + 115);
           const colTxt = colItems.map((i) => i.text).join(" ");
-          const prelimTheme = detectPlanTheme(planName, benefitParsed.riders, detectedMedVariant);
-          medicalDeductible = formatDeductibleClean(colTxt, prelimTheme);
+          medicalDeductible = formatDeductibleClean(colTxt);
         }
         if (medicalAnnualLimit && medicalDeductible && detectedMedVariant) break;
       }
+      if (!medicalAnnualLimit) missingFields.push("Medical annual limit");
       if (!medicalDeductible) missingFields.push("Medical Deductible");
     }
 
@@ -889,16 +950,14 @@ export async function parsePdfArrayBuffer(
       highlights.push("Prevailing Sum Covered (105% Paid less IB)");
     }
     for (const r of benefitParsed.riders) {
+      if (!r.sum_covered_myr && /Compassionate|T ALCI|T LCI|Lifetime Critical|T ELCI|Early Lifetime/i.test(r.name))
+        missingFields.push(r.name + " amount");
       if (/Compassionate/i.test(r.name)) {
-        highlights.push(`RM${Number(r.sum_covered_myr || 2000).toLocaleString("en-MY")} Compassionate Benefit`);
+        highlights.push(`RM${Number(r.sum_covered_myr).toLocaleString("en-MY")} Compassionate Benefit`);
       } else if (/T ALCI|T LCI|Lifetime Critical/i.test(r.name) && !/Early/i.test(r.name)) {
-        highlights.push(
-          `RM${Number(r.sum_covered_myr || benefitParsed.basicSumCovered || 0).toLocaleString("en-MY")} Lifetime Critical Illness`
-        );
+        highlights.push(`RM${Number(r.sum_covered_myr).toLocaleString("en-MY")} Lifetime Critical Illness`);
       } else if (/T ELCI|Early Lifetime/i.test(r.name)) {
-        highlights.push(
-          `RM${Number(r.sum_covered_myr || benefitParsed.basicSumCovered || 0).toLocaleString("en-MY")} Early-Stage CI (Multi-Claim)`
-        );
+        highlights.push(`RM${Number(r.sum_covered_myr).toLocaleString("en-MY")} Early-Stage CI (Multi-Claim)`);
       } else if (/\bT\s*P(?:CI|P)\b|\bIL\s*PDD\b|Provider|Waiver|Payor/i.test(r.name)) {
         highlights.push("Waiver of Contribution Included");
       } else if (/i-?medi|medishield|mevo|mesi|evolusi|signature|medical card/i.test(r.name)) {
@@ -968,7 +1027,9 @@ function classifyRiderBucket(name: string, isConv: boolean): { key: string; labe
   if (/early\s+lifetime|\bt\s*elci\b|early\s+critical/i.test(n)) {
     return { key: "early_ci", label: "Early Critical Illness (Multi-Claim)" };
   }
-  if (/\bt\s*p(?:ci|p)\b|\bil\s*pdd\b|provider\s*(?:plus|critical|on\s*dd)|i-?provider|waiver|contributor|payor/i.test(n)) {
+  if (
+    /\bt\s*p(?:ci|p)\b|\bil\s*pdd\b|provider\s*(?:plus|critical|on\s*dd)|i-?provider|waiver|contributor|payor/i.test(n)
+  ) {
     return {
       key: "waiver",
       label: isConv ? "Waiver of Premium (CI / TPD)" : "Waiver of Contribution (CI / TPD)",
@@ -977,13 +1038,17 @@ function classifyRiderBucket(name: string, isConv: boolean): { key: string; labe
   if (/additional\s+lifetime|\bt\s*alci\b|lifetime\s+critical|\bt\s*lci\b|critical\s+illness/i.test(n)) {
     const isNonAccel = /additional\s+lifetime|\bt\s*alci\b/i.test(n);
     return {
-      key: "ci_50",
+      key: isNonAccel ? "additional_ci" : "ci_50",
       label: isNonAccel
         ? "Critical Illness (50 Illnesses, Non-Accelerating)"
         : "Critical Illness Coverage (50 Illnesses)",
     };
   }
-  if (/i-?medi|medishield|\bt\s*mevo|\bmevo\d*|\bt\s*meev|\bmeev\d*|\bt\s*mev|\bmev\d*|\bt\s*mesi|\bmesi\d*|evolusi|signature|medical card/i.test(n)) {
+  if (
+    /i-?medi|medishield|\bt\s*mevo|\bmevo\d*|\bt\s*meev|\bmeev\d*|\bt\s*mev|\bmev\d*|\bt\s*mesi|\bmesi\d*|evolusi|signature|medical card/i.test(
+      n,
+    )
+  ) {
     return { key: "medical_card", label: "Room & Board" };
   }
   if (/\bt\s*hb\b|hospitali[sz]ation\s+benefit|hospital\s+cash/i.test(n)) {
@@ -1044,7 +1109,7 @@ export function buildCashValueRowsForYears(options: OptionItem[], selectedYears?
   }
 
   return yearsToUse.map((yr) => ({
-    section: "Projected Cash Value @ 5% p.a. (Non-Guaranteed)",
+    section: "Projected Cash Value (Scenario Y) (Non-Guaranteed)",
     label: `Year ${yr} Cash Value`,
     values: optYearMaps.map((mp) => (mp.has(yr) ? fmtRmSimple(mp.get(yr)) : "")),
   }));
@@ -1056,7 +1121,7 @@ export function buildComparisonMatrix(
   coverageTerm?: string,
   showCashValue?: boolean,
   selectedYears?: number[] | null,
-  planName?: string
+  planName?: string,
 ): MatrixRow[] {
   const opts = Array.isArray(options) ? options.slice(0, 5) : [];
   const n = opts.length;
@@ -1065,14 +1130,13 @@ export function buildComparisonMatrix(
 
   // Determine each column's individual plan theme accurately (crucial for multi-plan comparisons!)
   const optThemes: SinglePlanTheme[] = opts.map(
-    (o) => o.plan_theme || detectPlanTheme(o.plan_name || planName, o.riders)
+    (o) => o.plan_theme || detectPlanTheme(o.plan_name || planName, o.riders),
   );
   const anyMajestik = optThemes.includes("majestik");
   const anyMegaPlus = optThemes.includes("megaplus");
   const anyNovaOrChinta = optThemes.some((t) => t === "nova" || t === "chinta");
-  const anyEvoMedical = optThemes.some((t) => t === "signature" || t === "evolusi" || t === "shield");
   const hasLimitedPay = opts.some(
-    (o) => o.payment_term_years && o.coverage_term_years && o.payment_term_years !== o.coverage_term_years
+    (o) => o.payment_term_years && o.coverage_term_years && o.payment_term_years !== o.coverage_term_years,
   );
   const rows: MatrixRow[] = [];
 
@@ -1089,14 +1153,15 @@ export function buildComparisonMatrix(
     });
     rows.push({
       section: "Plan Overview",
-      label: anyMajestik && optThemes.every((t) => t === "majestik") ? "Total Basic Contribution" : "Total Contribution",
+      label:
+        anyMajestik && optThemes.every((t) => t === "majestik") ? "Total Basic Contribution" : "Total Contribution",
       values: opts.map((o, idx) => {
         const payYrs = o.payment_term_years || o.coverage_term_years || 0;
         const ann =
           optThemes[idx] === "majestik" && o.majestik_meta?.basic_annual_myr
             ? o.majestik_meta.basic_annual_myr
             : Number(o.annual_myr) || 0;
-        return payYrs && ann ? fmtRmSimple(Math.round(payYrs * ann)) : "-";
+        return payYrs && ann ? fmtRmSimple(multiply(ann, payYrs)) : "-";
       }),
     });
   }
@@ -1104,15 +1169,7 @@ export function buildComparisonMatrix(
   rows.push({
     section: "Plan Overview",
     label: "Plan Maturity Age",
-    values: opts.map((o, idx) => {
-      const ct = o.coverage_term || coverageTerm || "";
-      if (!ct) return "-";
-      const t = optThemes[idx];
-      if ((t === "signature" || t === "evolusi" || t === "shield" || t === "nova" || t === "chinta") && /Age\s*(70|80)\b/i.test(ct) && !/Auto/i.test(ct)) {
-        return `${ct}\n(Auto-Extend to Age 100)`;
-      }
-      return ct;
-    }),
+    values: opts.map((o) => o.coverage_term || coverageTerm || "-"),
   });
 
   // 2. Collect unique riders across all options
@@ -1134,8 +1191,7 @@ export function buildComparisonMatrix(
         val = sumNum !== null && sumNum > 0 ? `${fmtRmSimple(sumNum)}/Day` : "Included";
       } else if (b.key === "medical_card") {
         if (sumNum !== null && sumNum > 0 && sumNum <= 2000) {
-          const maxRb = sumNum * 2;
-          val = `${fmtRmSimple(sumNum)} R&B\n(+20% every 5 yrs subject to no claims)\nMax R&B = ${fmtRmSimple(maxRb)}/Day`;
+          val = fmtRmSimple(sumNum) + " R&B/Day";
         } else {
           val = fmtRmSimple(sumNum) || "Included";
         }
@@ -1171,7 +1227,7 @@ export function buildComparisonMatrix(
       values: opts.map((o, idx) => {
         if (optThemes[idx] !== "nova" && optThemes[idx] !== "chinta") return "";
         const sc = Number(o.sum_covered_myr) || 0;
-        return sc > 0 ? fmtRmSimple(sc * 2) : "";
+        return sc > 0 ? fmtRmSimple(multiply(sc, 2)) : "";
       }),
     });
   }
@@ -1195,7 +1251,7 @@ export function buildComparisonMatrix(
       values: opts.map((o, idx) => {
         if (optThemes[idx] === "megaplus") {
           const sc = Number(o.sum_covered_myr) || 0;
-          return sc > 0 ? `${fmtRmSimple(sc * 2)} (200%)` : "";
+          return sc > 0 ? `${fmtRmSimple(multiply(sc, 2))} (200%)` : "";
         }
         if (optThemes[idx] === "majestik") return "4x Death Benefit (300% Extra)";
         return "";
@@ -1207,7 +1263,7 @@ export function buildComparisonMatrix(
       values: opts.map((o, idx) => {
         if (optThemes[idx] === "megaplus") {
           const sc = Number(o.sum_covered_myr) || 0;
-          return sc > 0 ? `${fmtRmSimple(sc * 3)} (300%)` : "";
+          return sc > 0 ? `${fmtRmSimple(multiply(sc, 3))} (300%)` : "";
         }
         if (optThemes[idx] === "majestik") return "4x Death Benefit (300% Extra)";
         return "";
@@ -1226,8 +1282,8 @@ export function buildComparisonMatrix(
           let total = 0;
           const lines = bands.map((b) => {
             const yrs = b.end - b.start + 1;
-            const sub = b.amount * yrs;
-            total += sub;
+            const sub = multiply(b.amount, yrs);
+            total = add(total, sub);
             return `Yr ${b.start} - ${b.end}: ${fmtRmSimple(b.amount)}/yr x ${yrs} yrs = ${fmtRmSimple(sub)}`;
           });
           lines.push(`Total Yearly Boosters = ${fmtRmSimple(total)}`);
@@ -1243,7 +1299,7 @@ export function buildComparisonMatrix(
         if (optThemes[idx] !== "majestik") return "";
         const eebs = o.majestik_meta?.eeb_bands || [];
         if (eebs.length > 0) {
-          const total = eebs.reduce((acc, e) => acc + e.amount, 0);
+          const total = eebs.reduce((acc, e) => add(acc, e.amount), 0);
           const parts = eebs.map((e) => `Yr ${e.year}: ${fmtRmSimple(e.amount)}`).join(" + ");
           return `${parts} = ${fmtRmSimple(total)} (Non-Guaranteed)`;
         }
@@ -1257,13 +1313,23 @@ export function buildComparisonMatrix(
         values: opts.map((o, idx) =>
           optThemes[idx] === "majestik" && o.majestik_meta?.maturity_booster_myr
             ? `${fmtRmSimple(o.majestik_meta.maturity_booster_myr)} payable upon maturity (Non-Guaranteed)`
-            : ""
+            : "",
         ),
       });
     }
   }
 
-  const orderKeys = ["ci_50", "early_ci", "medical_card", "hospital_cash", "accident", "waiver", "saver", "khairat"];
+  const orderKeys = [
+    "ci_50",
+    "additional_ci",
+    "early_ci",
+    "medical_card",
+    "hospital_cash",
+    "accident",
+    "waiver",
+    "saver",
+    "khairat",
+  ];
   orderKeys.forEach((k) => {
     if (bucketMap.has(k)) {
       const item = bucketMap.get(k)!;
@@ -1272,30 +1338,13 @@ export function buildComparisonMatrix(
         const hasMedCol = opts.map((_, idx) => Boolean(item.values[idx]));
         rows.push({
           section: "Protection & Benefits",
-          label: "Deductible (Per Certificate Year)",
+          label: "Deductible",
           values: opts.map((o, idx) => (hasMedCol[idx] ? o.medical_deductible || "N/A" : "")),
         });
-        if (anyEvoMedical) {
-          rows.push({
-            section: "Protection & Benefits",
-            label: "Outpatient Benefits",
-            values: opts.map((_, idx) =>
-              hasMedCol[idx]
-                ? "5% Co-Takaful (up to RM500/Certificate Year)\n@ GE Panel Clinics / The Great Journey"
-                : ""
-            ),
-          });
-        }
         rows.push({
           section: "Protection & Benefits",
-          label: "Annual Limit / Lifetime Limit",
-          values: opts.map((o, idx) =>
-            hasMedCol[idx]
-              ? o.medical_annual_limit
-                ? `${o.medical_annual_limit}/yr\nNo Lifetime Limit`
-                : "No Lifetime Limit"
-              : ""
-          ),
+          label: "Annual Limit",
+          values: opts.map((o, i) => (hasMedCol[i] ? o.medical_annual_limit || "N/A" : "")),
         });
       }
       bucketMap.delete(k);
@@ -1305,18 +1354,18 @@ export function buildComparisonMatrix(
     rows.push({ section: "Protection & Benefits", label: item.label, values: item.values });
   });
 
-  // 4. Projected Cash Value @ 5% p.a. (Non-Guaranteed)
+  // 4. Projected Cash Value (Scenario Y) (Non-Guaranteed)
   if (showCashValue !== false) {
     const cvRows = buildCashValueRowsForYears(opts, selectedYears);
     cvRows.forEach((r) => rows.push(r));
     if (anyMajestik && opts.some((o) => o.majestik_meta?.maturity_total_high_myr)) {
       rows.push({
-        section: "Projected Cash Value @ 5% p.a. (Non-Guaranteed)",
+        section: "Projected Cash Value (Scenario Y) (Non-Guaranteed)",
         label: "Total Maturity Benefit (incl. Maturity Booster)",
         values: opts.map((o, idx) =>
           optThemes[idx] === "majestik" && o.majestik_meta?.maturity_total_high_myr
             ? fmtRmSimple(Math.round(o.majestik_meta.maturity_total_high_myr))
-            : ""
+            : "",
         ),
       });
     }
@@ -1334,7 +1383,7 @@ export function mergeParsedFiles(parsedList: ParsedQuotation[]): ProposalState |
   });
 
   const uniquePlans = new Set(
-    sorted.map((s) => `${(s.plan_name || "").toLowerCase().trim()}::${s.plan_theme}`).filter(Boolean)
+    sorted.map((s) => `${(s.plan_name || "").toLowerCase().trim()}::${s.plan_theme}`).filter(Boolean),
   );
   const isMultiPlan = uniquePlans.size > 1;
 
@@ -1394,22 +1443,28 @@ export function mergeParsedFiles(parsedList: ParsedQuotation[]): ProposalState |
   const primary = sorted[recIdx] || sorted[0];
   const recOption = options[recIdx];
   const recRiders = (primary.riders || []).map((r) =>
-    /^Total\s*\(/i.test(r.name) ? { ...r, name: `Total (${recOption.label})` } : { ...r }
+    /^Total\s*\(/i.test(r.name) ? { ...r, name: `Total (${recOption.label})` } : { ...r },
   );
   const showCv = options.some((o) => (o.all_cash_values || o.cash_value_projection || []).length > 0);
-  const theme: PlanThemeId = isMultiPlan ? "multi" : primary.plan_theme || detectPlanTheme(primary.plan_name, primary.riders);
+  const theme: PlanThemeId = isMultiPlan
+    ? "multi"
+    : primary.plan_theme || detectPlanTheme(primary.plan_name, primary.riders);
   const defaultYears =
     isMultiPlan || theme === "majestik" || theme === "megaplus" || theme === "chinta" || theme === "nova"
       ? [5, 10, 20]
       : [10, 20, 30];
-  const resolvedPlanTitle = isMultiPlan ? "Multi-Plan Takaful Comparison" : primary.plan_name;
+  const resolvedPlanTitle = isMultiPlan
+    ? primary.product_line === "takaful"
+      ? "Multi-Plan Takaful Comparison"
+      : "Multi-Plan Insurance Comparison"
+    : primary.plan_name;
   const matrixRows = buildComparisonMatrix(
     options,
     primary.product_line,
     primary.coverage_term,
     showCv,
     defaultYears,
-    resolvedPlanTitle
+    resolvedPlanTitle,
   );
 
   return {
@@ -1424,12 +1479,12 @@ export function mergeParsedFiles(parsedList: ParsedQuotation[]): ProposalState |
     plan_theme: theme,
     is_multi_plan: isMultiPlan,
     plan_type_label: primary.plan_type_label,
-    payment_term: primary.payment_term,
-    coverage_term: primary.coverage_term,
+    payment_term: sorted.every((q) => q.payment_term === primary.payment_term) ? primary.payment_term : "",
+    coverage_term: sorted.every((q) => q.coverage_term === primary.coverage_term) ? primary.coverage_term : "",
     illustration_date: primary.illustration_date,
     meeting_slot_en: "our next chat",
     meeting_slot_bm: "sesi perbincangan kita nanti",
-    advisor_note: `${recOption.label} balances strong protection with comfortable monthly cashflow. Actual benefits follow underwriting and the official PDS.`,
+    advisor_note: "",
     campaign_banner: "",
     campaign_banner_bm: "",
     show_cash_value: showCv,

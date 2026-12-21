@@ -2,23 +2,22 @@ import "./styles.css";
 import Panzoom, { type PanzoomObject } from "@panzoom/panzoom";
 import Sortable from "sortablejs";
 import { JPOS_BRAND_ASSETS } from "./brand-assets";
-import { buildDocxUint8Array, downloadDocx } from "./docx-exporter";
-import {
-  buildCashValueRowsForYears,
-  buildComparisonMatrix,
-  mergeParsedFiles,
-  parsePdfArrayBuffer,
-} from "./mpos-parser";
+import { SAMPLE_STATE } from "./sample";
+import { optionsEditor, matrixEditor, notesEditor } from "./editors";
+import { exportPoster, renderPoster } from "./poster";
+import { importBatch } from "./import";
+import { multiply } from "./money";
+import { safeParse } from "valibot";
+import { proposalSchema } from "./model";
+import { buildCashValueRowsForYears, buildComparisonMatrix } from "./mpos-parser";
 import {
   autoFitSheet,
   buildNanoBananaPrompt,
   buildSummarySheetHtml,
   buildWhatsAppPitches,
   exportPdf,
-  exportPosterPng,
   getTerminology,
   preparePrintRoot,
-  renderPosterCanvas,
 } from "./proposal-renderer";
 import {
   deleteQuoteFromLibrary,
@@ -38,102 +37,6 @@ declare global {
 window.__JPOS_ERRORS__ = [];
 window.addEventListener("error", (e) => window.__JPOS_ERRORS__.push(String(e.message || e)));
 window.addEventListener("unhandledrejection", (e) => window.__JPOS_ERRORS__.push(String(e.reason || e)));
-
-const SAMPLE_STATE: ProposalState = {
-  orientation: "portrait",
-  client_name: "Pei",
-  age: 31,
-  gender: "Female",
-  smoker: "No",
-  occupation_class: "Class 1",
-  product_line: "takaful",
-  plan_name: "i-Great Evo",
-  plan_theme: "auto",
-  plan_type_label: "Term Takaful PIA",
-  payment_term: "Regular Monthly",
-  coverage_term: "At Age 80 (Auto-Extend to 100)",
-  illustration_date: "2026-08-30",
-  meeting_slot_en: "our chat tomorrow",
-  meeting_slot_bm: "sesi kita esok",
-  advisor_note:
-    "Option B balances RM350k Death/TPD + 50 Critical Illness + Early CI + Waiver at comfortable monthly cashflow.",
-  campaign_banner: "",
-  campaign_banner_bm: "",
-  show_branding: true,
-  show_pillars: true,
-  agency_phone: JPOS_BRAND_ASSETS.defaultAgencyPhone,
-  agency_address: JPOS_BRAND_ASSETS.defaultAgencyAddress,
-  show_cash_value: true,
-  cash_value_years: "10, 20, 30",
-  custom_fields: [{ label: "Early CI Cap", value: "Severity 25% up to RM50,000 | Severity 50% up to RM100,000" }],
-  options: [
-    {
-      label: "Option A - Core",
-      plan_name: "i-Great Evo",
-      sum_covered_myr: 250000,
-      monthly_myr: 315.85,
-      annual_myr: 3790.2,
-      coverage_term: "To Age 80 (Extend to 100)",
-      recommended: false,
-      highlights: ["RM250k Death/TPD", "RM250k CI + Early CI", "No Waiver of Contribution"],
-      all_cash_values: [
-        { year: 5, age: 36, total_paid_myr: 18951, low_scenario_myr: 8000, high_scenario_myr: 8855 },
-        { year: 10, age: 41, total_paid_myr: 37902, low_scenario_myr: 21000, high_scenario_myr: 23804 },
-        { year: 15, age: 46, total_paid_myr: 56853, low_scenario_myr: 34000, high_scenario_myr: 39120 },
-        { year: 20, age: 51, total_paid_myr: 75804, low_scenario_myr: 49000, high_scenario_myr: 56753 },
-        { year: 25, age: 56, total_paid_myr: 94755, low_scenario_myr: 64000, high_scenario_myr: 74500 },
-        { year: 30, age: 61, total_paid_myr: 113706, low_scenario_myr: 79000, high_scenario_myr: 92352 },
-      ],
-    },
-    {
-      label: "Option B - Balanced",
-      plan_name: "i-Great Evo",
-      sum_covered_myr: 350000,
-      monthly_myr: 442.2,
-      annual_myr: 5306.4,
-      coverage_term: "To Age 80 (Extend to 100)",
-      recommended: true,
-      highlights: ["RM350k Death/TPD", "RM350k CI + Early CI", "Waiver Included"],
-      all_cash_values: [
-        { year: 5, age: 36, total_paid_myr: 26532, low_scenario_myr: 11200, high_scenario_myr: 12397 },
-        { year: 10, age: 41, total_paid_myr: 53064, low_scenario_myr: 29500, high_scenario_myr: 33333 },
-        { year: 15, age: 46, total_paid_myr: 79596, low_scenario_myr: 48000, high_scenario_myr: 54800 },
-        { year: 20, age: 51, total_paid_myr: 106128, low_scenario_myr: 69000, high_scenario_myr: 79479 },
-        { year: 25, age: 56, total_paid_myr: 132660, low_scenario_myr: 90000, high_scenario_myr: 104300 },
-        { year: 30, age: 61, total_paid_myr: 159192, low_scenario_myr: 111000, high_scenario_myr: 129361 },
-      ],
-    },
-    {
-      label: "Option C - Max Shield",
-      plan_name: "i-Great Evo",
-      sum_covered_myr: 500000,
-      monthly_myr: 631.7,
-      annual_myr: 7580.4,
-      coverage_term: "To Age 80 (Extend to 100)",
-      recommended: false,
-      highlights: ["RM500k Death/TPD", "RM500k CI + Early CI", "Waiver Included"],
-      all_cash_values: [
-        { year: 5, age: 36, total_paid_myr: 37902, low_scenario_myr: 16000, high_scenario_myr: 17710 },
-        { year: 10, age: 41, total_paid_myr: 75804, low_scenario_myr: 42000, high_scenario_myr: 47624 },
-        { year: 15, age: 46, total_paid_myr: 113706, low_scenario_myr: 68000, high_scenario_myr: 78280 },
-        { year: 20, age: 51, total_paid_myr: 151608, low_scenario_myr: 98000, high_scenario_myr: 113561 },
-        { year: 25, age: 56, total_paid_myr: 189510, low_scenario_myr: 128000, high_scenario_myr: 149100 },
-        { year: 30, age: 61, total_paid_myr: 227412, low_scenario_myr: 158000, high_scenario_myr: 184861 },
-      ],
-    },
-  ],
-  matrix_rows: [
-    { section: "Plan Overview", label: "Plan Maturity / Term", values: ["Age 80 (Auto-Extend 100)", "Age 80 (Auto-Extend 100)", "Age 80 (Auto-Extend 100)"] },
-    { section: "Protection & Benefits", label: "Death / Total Permanent Disability", values: ["RM250,000", "RM350,000", "RM500,000"] },
-    { section: "Protection & Benefits", label: "Critical Illness (50 Illnesses)", values: ["RM250,000", "RM350,000", "RM500,000"] },
-    { section: "Protection & Benefits", label: "Early Lifetime CI (45 Illnesses)", values: ["RM250,000", "RM350,000", "RM500,000"] },
-    { section: "Protection & Benefits", label: "Waiver of Contribution (CI / TPD)", values: ["", "Included", "Included"] },
-    { section: "Protection & Benefits", label: "Khairat Kematian / Death Benefit", values: ["RM2,000", "RM2,000", "RM2,000"] },
-    { section: "Projected Cash Value @ 5% p.a. (Non-Guaranteed)", label: "Year 10 Cash Value", values: ["RM23,804", "RM33,333", "RM47,624"] },
-    { section: "Projected Cash Value @ 5% p.a. (Non-Guaranteed)", label: "Year 20 Cash Value", values: ["RM56,753", "RM79,479", "RM113,561"] },
-    { section: "Projected Cash Value @ 5% p.a. (Non-Guaranteed)", label: "Year 30 Cash Value", values: ["RM92,352", "RM129,361", "RM184,861"] },
-  ],
-};
 
 let state: ProposalState = structuredClone(SAMPLE_STATE);
 let activeTab: "sheet" | "poster" | "pitch" = "sheet";
@@ -205,7 +108,8 @@ function syncInputsFromState(): void {
   el<HTMLInputElement>("f-campaign-bm").value = state.campaign_banner_bm || "";
   el<HTMLInputElement>("f-show-branding").checked = state.show_branding !== false;
   el<HTMLInputElement>("f-show-pillars").checked = state.show_pillars !== false;
-  el<HTMLInputElement>("f-advisor-name").value = state.advisor_name || localStorage.getItem("jpos_advisor_name") || "Jay";
+  el<HTMLInputElement>("f-advisor-name").value =
+    state.advisor_name || localStorage.getItem("jpos_advisor_name") || "Jay";
   el<HTMLInputElement>("f-agency-phone").value =
     state.agency_phone || localStorage.getItem("jpos_agency_phone") || JPOS_BRAND_ASSETS.defaultAgencyPhone;
   el<HTMLInputElement>("f-agency-address").value =
@@ -228,44 +132,25 @@ function syncInputsFromState(): void {
   renderPreview();
 }
 
-function renderOptionsEditor(): void {
-  const container = el("options-list");
-  container.innerHTML = "";
-  (state.options || []).forEach((opt, idx) => {
-    const row = document.createElement("div");
-    row.className = `opt-row-box ${opt.recommended ? "is-rec" : ""} ${opt.hidden ? "is-hidden-col" : ""}`;
-    row.innerHTML = `
-      <div class="opt-row-head">
-        <div style="display:flex; align-items:center; gap:6px;">
-          <span class="opt-drag-handle mx-drag-handle" title="Drag to reorder column">&#8942;&#8942;</span>
-          <strong style="font-size:12px;">Column ${idx + 1}${opt.plan_name ? ` (${escHtml(opt.plan_name)})` : ""}</strong>
-        </div>
-        <div style="display:flex; gap:8px; align-items:center;">
-          <button type="button" class="btn btn-sm" data-toggle-hide="${idx}" title="Show or hide this column live without deleting">${opt.hidden ? "Show" : "Hide"}</button>
-          <label style="font-size:11.5px; cursor:pointer; display:flex; align-items:center; gap:4px;">
-            <input type="radio" name="rec-opt" ${opt.recommended ? "checked" : ""} data-rec="${idx}" /> Rec
-          </label>
-          <button type="button" class="btn btn-sm btn-danger" data-del-opt="${idx}">x</button>
-        </div>
-      </div>
-      <div class="opt-mini-grid">
-        <div class="field"><label>Label</label><input type="text" data-opt="${idx}" data-key="label" value="${escAttr(opt.label || "")}" /></div>
-        <div class="field"><label>Monthly (RM)</label><input type="number" step="0.01" data-opt="${idx}" data-key="monthly_myr" value="${opt.monthly_myr ?? ""}" /></div>
-        <div class="field"><label>Annual (RM)</label><input type="number" step="0.01" data-opt="${idx}" data-key="annual_myr" value="${opt.annual_myr ?? ""}" /></div>
-        <div class="field"><label>Cover (RM)</label><input type="number" step="1000" data-opt="${idx}" data-key="sum_covered_myr" value="${opt.sum_covered_myr ?? ""}" /></div>
-      </div>`;
-    container.appendChild(row);
-  });
+function renderOptionsEditor() {
+  optionsEditor(el("options-list"), state.options);
 }
 
+let optionAnchor: ChildNode | null = null;
 Sortable.create(el("options-list"), {
+  onStart(evt) {
+    optionAnchor = evt.item.nextSibling;
+  },
   handle: ".opt-drag-handle",
   animation: 150,
   ghostClass: "mx-card-ghost",
   onEnd(evt) {
+    // Sortable moved an element without its Lit markers. Restore DOM order
+    // before rendering the new model order through Lit.
     const oldIdx = evt.oldIndex;
     const newIdx = evt.newIndex;
     if (oldIdx === undefined || newIdx === undefined || oldIdx === newIdx) return;
+    evt.from.insertBefore(evt.item, optionAnchor);
     const [movedOpt] = state.options.splice(oldIdx, 1);
     if (!movedOpt) return;
     state.options.splice(newIdx, 0, movedOpt);
@@ -281,62 +166,26 @@ Sortable.create(el("options-list"), {
   },
 });
 
-function renderMatrixEditor(): void {
-  const opts = (state.options || []).slice(0, 5);
-  const list = el("matrix-edit-list");
-  list.innerHTML = "";
-  const cvInput = el<HTMLInputElement>("f-cv-years");
-  if (cvInput) cvInput.value = state.cash_value_years || "10, 20, 30";
-  (state.matrix_rows || []).forEach((row, rIdx) => {
-    const card = document.createElement("div");
-    card.className = "mx-card";
-    const isWaiverRow = /waiver|pengecualian|provider/i.test(String(row.label || ""));
-    const isDedRow = /deductible|deduktibel|co-?takaful/i.test(String(row.label || ""));
-    const valBoxes = opts
-      .map((o, cIdx) => {
-        const v = (row.values && row.values[cIdx]) || "";
-        const lbl = escHtml((o.label || `Option ${cIdx + 1}`).split(" - ")[0]);
-        let quickPills = "";
-        if (isWaiverRow) {
-          const waiverRider = (o.riders || []).find((r) => /\bt\s*p(?:ci|p)\b|\bil\s*pdd\b|provider|waiver|payor/i.test(String(r.name || "")));
-          const amtBtn =
-            waiverRider && Number(waiverRider.sum_covered_myr) > 0
-              ? `<button type="button" class="mx-pill-btn" data-mx-quick="${rIdx}:${cIdx}" data-val="RM${Number(waiverRider.sum_covered_myr).toLocaleString("en-MY")}/yr">RM Amt</button>`
-              : "";
-          quickPills = `<div class="mx-quick-pills">
-            <button type="button" class="mx-pill-btn" data-mx-quick="${rIdx}:${cIdx}" data-val="Included">Included</button>
-            <button type="button" class="mx-pill-btn" data-mx-quick="${rIdx}:${cIdx}" data-val="">Not Inc.</button>
-            <button type="button" class="mx-pill-btn" data-mx-quick="${rIdx}:${cIdx}" data-val="N/A">N/A</button>
-            ${amtBtn}
-          </div>`;
-        }
-        return `<div class="mx-val-box">
-          <span class="mx-val-lbl">${lbl}</span>
-          <input type="text" class="mx-val-input" ${isDedRow ? 'list="mx-deductible-list"' : ""} placeholder="${isDedRow ? "e.g. RM500 / Certificate Year" : "Not Included"}" data-mx-row="${rIdx}" data-mx-col="${cIdx}" value="${escAttr(v.replace(/\n/g, " | "))}" />
-          ${quickPills}
-        </div>`;
-      })
-      .join("");
-    card.innerHTML = `
-      <div class="mx-card-top">
-        <span class="mx-drag-handle" title="Drag to reorder row">&#8942;&#8942;</span>
-        <input type="text" class="mx-sec-input" list="mx-section-list" placeholder="Section" data-mx-row="${rIdx}" data-mx-key="section" value="${escAttr(row.section || "Protection & Benefits")}" />
-        <input type="text" class="mx-benefit-input" placeholder="Benefit / Feature Name" data-mx-row="${rIdx}" data-mx-key="label" value="${escAttr(row.label.replace(/\n/g, " ") || "")}" />
-        <button type="button" class="btn btn-sm btn-danger" data-del-mx="${rIdx}" title="Remove row">x</button>
-      </div>
-      <div class="mx-card-vals">${valBoxes}</div>`;
-    list.appendChild(card);
-  });
+function renderMatrixEditor() {
+  el<HTMLInputElement>("f-cv-years").value = state.cash_value_years || "10, 20, 30";
+  matrixEditor(el("matrix-edit-list"), state);
 }
 
+let matrixAnchor: ChildNode | null = null;
 Sortable.create(el("matrix-edit-list"), {
+  onStart(evt) {
+    matrixAnchor = evt.item.nextSibling;
+  },
   handle: ".mx-drag-handle",
   animation: 150,
   ghostClass: "mx-card-ghost",
   onEnd(evt) {
+    // Sortable moved an element without its Lit markers. Restore DOM order
+    // before rendering the new model order through Lit.
     const oldIdx = evt.oldIndex;
     const newIdx = evt.newIndex;
     if (oldIdx === undefined || newIdx === undefined || oldIdx === newIdx) return;
+    evt.from.insertBefore(evt.item, matrixAnchor);
     const [moved] = state.matrix_rows.splice(oldIdx, 1);
     if (!moved) return;
     state.matrix_rows.splice(newIdx, 0, moved);
@@ -345,18 +194,8 @@ Sortable.create(el("matrix-edit-list"), {
   },
 });
 
-function renderCustomFieldsEditor(): void {
-  const box = el("custom-fields-list");
-  box.innerHTML = "";
-  (state.custom_fields || []).forEach((cf, idx) => {
-    const r = document.createElement("div");
-    r.style.cssText = "display:grid; grid-template-columns:150px 1fr 32px; gap:6px;";
-    r.innerHTML = `
-      <input type="text" placeholder="Label" data-cf="${idx}" data-key="label" value="${escAttr(cf.label || "")}" style="background:var(--surface-solid); border:1px solid var(--hairline-strong); border-radius:6px; padding:6px 8px; font-size:12px;" />
-      <input type="text" placeholder="Value" data-cf="${idx}" data-key="value" value="${escAttr(cf.value || "")}" style="background:var(--surface-solid); border:1px solid var(--hairline-strong); border-radius:6px; padding:6px 8px; font-size:12px;" />
-      <button type="button" class="btn btn-sm btn-danger" data-del-cf="${idx}">x</button>`;
-    box.appendChild(r);
-  });
+function renderCustomFieldsEditor() {
+  notesEditor(el("custom-fields-list"), state.custom_fields);
 }
 
 function scaleSheetToViewport(): void {
@@ -437,7 +276,7 @@ function renderPreview(): void {
   renderPresentSheet();
 
   el<HTMLTextAreaElement>("nb-prompt-textarea").value = buildNanoBananaPrompt(state);
-  renderPosterCanvas(el<HTMLCanvasElement>("poster-canvas"), state);
+  renderPoster(el("poster-preview"), state);
 
   const pitches = buildWhatsAppPitches(state);
   el("pitch-en-pre").textContent = pitches.en;
@@ -446,46 +285,41 @@ function renderPreview(): void {
   scheduleAutoSave();
 }
 
-async function handleFiles(fileList: FileList | null): Promise<void> {
-  const files = Array.from(fileList || []).filter((f) => f.name.toLowerCase().endsWith(".pdf")).slice(0, 5);
-  if (!files.length) return;
-  el("decode-status").textContent = `Decoding ${files.length} MPOS PDF(s) with PDF Oxide WASM...`;
+const appendButton = document.querySelector<HTMLButtonElement>('[data-upload-mode="append"]')!;
+let importVersion = 0;
+function clearSources() {
+  importVersion++;
+  loadedParsedQuotes = [];
+  appendButton.disabled = true;
+  document.querySelector<HTMLButtonElement>('[data-upload-mode="replace"]')!.click();
+  el("file-chips").replaceChildren();
+  el("raw-preview-text").textContent = "";
+  el("raw-drawer").classList.add("hidden");
+}
 
-  const parsed: ParsedQuotation[] = [];
-  for (const f of files) {
-    try {
-      const buf = await f.arrayBuffer();
-      parsed.push(await parsePdfArrayBuffer(buf, f.name));
-    } catch (err) {
-      el("decode-status").textContent = `Error reading ${f.name}: ${err instanceof Error ? err.message : String(err)}`;
-    }
+async function handleFiles(fileList: FileList | null) {
+  if (!fileList?.length) return;
+  const version = ++importVersion;
+  const status = el("decode-status");
+  status.textContent = "Reading quotations with PDF Oxide…";
+  try {
+    const result = await importBatch(Array.from(fileList), state, uploadMode === "append" ? loadedParsedQuotes : []);
+    if (version !== importVersion) return;
+    loadedParsedQuotes = result.quotes;
+    appendButton.disabled = false;
+    state = result.proposal;
+  } catch (error) {
+    if (version === importVersion)
+      status.textContent = "Proposal unchanged. " + (error instanceof Error ? error.message : String(error));
+    return;
   }
-  if (parsed.length > 0) {
-    if (uploadMode === "append" && loadedParsedQuotes.length > 0) {
-      loadedParsedQuotes = [...loadedParsedQuotes, ...parsed].slice(0, 5);
-    } else {
-      loadedParsedQuotes = parsed;
-    }
-    el("file-chips").innerHTML = loadedParsedQuotes.map((p) => `<span class="file-chip">${escHtml(p.filename)}</span>`).join("");
-
-    const merged = mergeParsedFiles(loadedParsedQuotes);
-    if (merged) {
-      merged.orientation = state.orientation || "portrait";
-      merged.doc_lang = state.doc_lang || "en";
-      merged.show_branding = state.show_branding !== false;
-      merged.show_pillars = state.show_pillars !== false;
-      merged.advisor_name = state.advisor_name || localStorage.getItem("jpos_advisor_name") || "Jay";
-      merged.agency_phone = state.agency_phone;
-      merged.agency_address = state.agency_address;
-      merged.custom_ge_logo = state.custom_ge_logo;
-      merged.custom_il_logo = state.custom_il_logo;
-      state = merged;
-      el("raw-preview-text").textContent = state.raw_preview || "";
-      el("raw-drawer").classList.remove("hidden");
-      el("decode-status").textContent = `Decoded ${loadedParsedQuotes.length} MPOS PDF(s) via PDF Oxide into ${state.is_multi_plan ? "multi-plan comparison" : "unified matrix"}.`;
-      syncInputsFromState();
-    }
-  }
+  el("file-chips").innerHTML = loadedParsedQuotes
+    .map((p) => '<span class="file-chip">' + escHtml(p.filename) + "</span>")
+    .join("");
+  el("raw-preview-text").textContent = state.raw_preview || "";
+  el("raw-drawer").classList.remove("hidden");
+  status.textContent = "Imported " + loadedParsedQuotes.length + " MPOS PDF(s).";
+  syncInputsFromState();
 }
 
 // Upload & Mode Controls
@@ -509,13 +343,17 @@ el<HTMLInputElement>("pdf-input").addEventListener("change", async (e) => {
 document.querySelectorAll<HTMLButtonElement>("[data-upload-mode]").forEach((btn) => {
   btn.addEventListener("click", () => {
     uploadMode = btn.dataset.uploadMode === "append" ? "append" : "replace";
-    document.querySelectorAll<HTMLButtonElement>("[data-upload-mode]").forEach((b) =>
-      b.classList.toggle("active", b.dataset.uploadMode === uploadMode)
-    );
+    el("dropzone").querySelector("p")!.textContent =
+      uploadMode === "append"
+        ? "Adding a PDF rebuilds the comparison from the source files. Save manual edits first."
+        : "PDFs are decoded locally on this device.";
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-upload-mode]")
+      .forEach((b) => b.classList.toggle("active", b.dataset.uploadMode === uploadMode));
   });
 });
 el("btn-clear-pdfs").addEventListener("click", () => {
-  loadedParsedQuotes = [];
+  clearSources();
   el<HTMLInputElement>("pdf-input").value = "";
   el("file-chips").innerHTML = "";
   el("parse-warnings").innerHTML = "";
@@ -676,14 +514,27 @@ el("options-list").addEventListener("input", (e) => {
   const raw = target.value;
   const opt = state.options[i];
   if (key === "monthly_myr" || key === "annual_myr" || key === "sum_covered_myr") {
+    const derived = () =>
+      buildComparisonMatrix(state.options, state.product_line, state.coverage_term, false, null, state.plan_name);
+    const prior = derived();
     opt[key] = raw === "" ? "" : Number(raw);
     if (key === "monthly_myr") {
       const m = Number(raw);
-      const ann: number | "" = raw === "" || !Number.isFinite(m) ? "" : Math.round(m * 12 * 100) / 100;
+      const ann: number | "" = raw === "" || !Number.isFinite(m) ? "" : multiply(raw, 12);
       opt.annual_myr = ann;
-      const annInput = el("options-list").querySelector<HTMLInputElement>(`input[data-opt="${i}"][data-key="annual_myr"]`);
+      const annInput = el("options-list").querySelector<HTMLInputElement>(
+        `input[data-opt="${i}"][data-key="annual_myr"]`,
+      );
       if (annInput) annInput.value = String(ann);
     }
+    const updated = derived();
+    for (const row of state.matrix_rows) {
+      const label = row.label.replace("Death / Total", "Death or Total");
+      const pos = prior.findIndex((r) => r.label === label && r.section === row.section);
+      if (pos >= 0 && row.values[i] === prior[pos].values[i] && updated[pos]?.label === label)
+        row.values[i] = updated[pos].values[i];
+    }
+    renderMatrixEditor();
   } else if (key === "label") {
     opt.label = raw;
     renderMatrixEditor();
@@ -696,6 +547,7 @@ el("options-list").addEventListener("click", (e) => {
   const hideIdx = target.dataset.toggleHide;
   if (hideIdx !== undefined) {
     const i = Number(hideIdx);
+    if (!state.options[i].hidden && state.options.filter((o) => !o.hidden).length === 1) return;
     state.options[i].hidden = !state.options[i].hidden;
     renderOptionsEditor();
     renderPreview();
@@ -712,6 +564,7 @@ el("options-list").addEventListener("click", (e) => {
   if (delIdx !== undefined && state.options.length > 1) {
     const i = Number(delIdx);
     state.options.splice(i, 1);
+    if (state.options.every((o) => o.hidden)) state.options[0].hidden = false;
     (state.matrix_rows || []).forEach((r) => {
       if (Array.isArray(r.values)) r.values.splice(i, 1);
     });
@@ -796,13 +649,15 @@ function applyCashValueYears(yearStr: string): void {
   state.cash_value_years = yrs.join(", ");
   el<HTMLInputElement>("f-cv-years").value = state.cash_value_years;
   const nonCvRows = (state.matrix_rows || []).filter(
-    (r) => !/cash\s*value|nilai\s*tunai/i.test(String(r.section || "")) && !/^Year\s+\d+\s+Cash\s+Value/i.test(String(r.label || ""))
+    (r) =>
+      !/cash\s*value|nilai\s*tunai/i.test(String(r.section || "")) &&
+      !/^Year\s+\d+\s+Cash\s+Value/i.test(String(r.label || "")),
   );
   let newCvRows = buildCashValueRowsForYears(state.options, yrs);
   if (newCvRows.length === 0) {
     const n = (state.options || []).length;
     newCvRows = yrs.map((yr) => ({
-      section: "Projected Cash Value @ 5% p.a. (Non-Guaranteed)",
+      section: "Projected Cash Value (Scenario Y) (Non-Guaranteed)",
       label: `Year ${yr} Cash Value`,
       values: Array(n).fill(""),
     }));
@@ -846,20 +701,56 @@ function addMedicalPresetRows(presetType: "signature" | "evolusi" | "shield"): v
   const fillAll = (val: string) => Array(n).fill(val);
   const map = {
     signature: [
-      { section: "Protection & Benefits", label: "Room & Board", values: fillAll("RM250 R&B\n(+20% every 5 yrs subject to no claims)\nMax R&B = RM500/Day") },
-      { section: "Protection & Benefits", label: "Deductible (Per Certificate Year)", values: fillAll("RM500 @ TGJ Hospital\nRM1,000 @ Non-TGJ Hospital") },
-      { section: "Protection & Benefits", label: "Outpatient Benefits", values: fillAll("5% Co-Takaful (up to RM500/Certificate Year)\n@ GE Panel Clinics / The Great Journey") },
-      { section: "Protection & Benefits", label: "Annual Limit / Lifetime Limit", values: fillAll("RM2,000,000/yr\nNo Lifetime Limit") },
+      {
+        section: "Protection & Benefits",
+        label: "Room & Board",
+        values: fillAll("RM250 R&B\n(+20% every 5 yrs subject to no claims)\nMax R&B = RM500/Day"),
+      },
+      {
+        section: "Protection & Benefits",
+        label: "Deductible (Per Certificate Year)",
+        values: fillAll("RM500 @ TGJ Hospital\nRM1,000 @ Non-TGJ Hospital"),
+      },
+      {
+        section: "Protection & Benefits",
+        label: "Outpatient Benefits",
+        values: fillAll("5% Co-Takaful (up to RM500/Certificate Year)\n@ GE Panel Clinics / The Great Journey"),
+      },
+      {
+        section: "Protection & Benefits",
+        label: "Annual Limit / Lifetime Limit",
+        values: fillAll("RM2,000,000/yr\nNo Lifetime Limit"),
+      },
     ],
     evolusi: [
-      { section: "Protection & Benefits", label: "Room & Board", values: fillAll("RM150 or RM200 R&B\n(+20% every 5 yrs subject to no claims)") },
-      { section: "Protection & Benefits", label: "Deductible (Per Certificate Year)", values: fillAll("RM500 / Certificate Year") },
-      { section: "Protection & Benefits", label: "Outpatient Benefits", values: fillAll("5% Co-Takaful (up to RM500/Certificate Year)\n@ GE Panel Clinics / The Great Journey") },
-      { section: "Protection & Benefits", label: "Annual Limit / Lifetime Limit", values: fillAll("RM1,500,000 - RM2,000,000/yr\nNo Lifetime Limit") },
+      {
+        section: "Protection & Benefits",
+        label: "Room & Board",
+        values: fillAll("RM150 or RM200 R&B\n(+20% every 5 yrs subject to no claims)"),
+      },
+      {
+        section: "Protection & Benefits",
+        label: "Deductible (Per Certificate Year)",
+        values: fillAll("RM500 / Certificate Year"),
+      },
+      {
+        section: "Protection & Benefits",
+        label: "Outpatient Benefits",
+        values: fillAll("5% Co-Takaful (up to RM500/Certificate Year)\n@ GE Panel Clinics / The Great Journey"),
+      },
+      {
+        section: "Protection & Benefits",
+        label: "Annual Limit / Lifetime Limit",
+        values: fillAll("RM1,500,000 - RM2,000,000/yr\nNo Lifetime Limit"),
+      },
     ],
     shield: [
       { section: "Protection & Benefits", label: "Room & Board", values: fillAll("RM150/Day") },
-      { section: "Protection & Benefits", label: "Overall Limit (OML)", values: fillAll("RM100k (Grows to RM300k; 20% Co-Takaful above)") },
+      {
+        section: "Protection & Benefits",
+        label: "Overall Limit (OML)",
+        values: fillAll("RM100k (Grows to RM300k; 20% Co-Takaful above)"),
+      },
       { section: "Protection & Benefits", label: "Deductible (Per Disability)", values: fillAll("RM500 to RM5,000") },
     ],
   };
@@ -879,7 +770,7 @@ el("btn-rebuild-matrix").addEventListener("click", () => {
     state.coverage_term,
     state.show_cash_value,
     yrs,
-    state.plan_name
+    state.plan_name,
   );
   renderMatrixEditor();
   renderPreview();
@@ -968,9 +859,9 @@ el("btn-present-lang").addEventListener("click", () => {
 el("btn-present-orient").addEventListener("click", () => {
   state.orientation = state.orientation === "landscape" ? "portrait" : "landscape";
   document.body.classList.toggle("orient-landscape", state.orientation === "landscape");
-  document.querySelectorAll<HTMLButtonElement>("[data-orient]").forEach((b) =>
-    b.classList.toggle("active", b.dataset.orient === state.orientation)
-  );
+  document
+    .querySelectorAll<HTMLButtonElement>("[data-orient]")
+    .forEach((b) => b.classList.toggle("active", b.dataset.orient === state.orientation));
   renderPreview();
 });
 el("btn-present-zin").addEventListener("click", () => presentPanzoom?.zoomIn());
@@ -996,9 +887,9 @@ window.addEventListener("keydown", (e) => {
 function setMobilePane(pane: "edit" | "preview"): void {
   document.body.classList.toggle("mobile-pane-edit", pane === "edit");
   document.body.classList.toggle("mobile-pane-preview", pane === "preview");
-  document.querySelectorAll<HTMLButtonElement>("[data-mobile-pane]").forEach((b) =>
-    b.classList.toggle("active", b.dataset.mobilePane === pane)
-  );
+  document
+    .querySelectorAll<HTMLButtonElement>("[data-mobile-pane]")
+    .forEach((b) => b.classList.toggle("active", b.dataset.mobilePane === pane));
   if (pane === "preview" && activeTab === "sheet") {
     setTimeout(() => scaleSheetToViewport(), 30);
   }
@@ -1017,7 +908,7 @@ async function renderSavedQuotesList(filter = ""): Promise<void> {
         (item) =>
           item.title.toLowerCase().includes(q) ||
           item.client_name.toLowerCase().includes(q) ||
-          item.plan_name.toLowerCase().includes(q)
+          item.plan_name.toLowerCase().includes(q),
       )
     : list;
   const box = el("saved-quotes-list");
@@ -1036,7 +927,7 @@ async function renderSavedQuotesList(filter = ""): Promise<void> {
           <button type="button" class="btn btn-sm btn-primary" data-load-quote="${escAttr(item.id)}">Open</button>
           <button type="button" class="btn btn-sm btn-danger" data-del-quote="${escAttr(item.id)}">Del</button>
         </div>
-      </div>`
+      </div>`,
     )
     .join("");
 }
@@ -1044,7 +935,8 @@ async function renderSavedQuotesList(filter = ""): Promise<void> {
 const quotesDialog = el<HTMLDialogElement>("quotes-dialog");
 el("btn-open-quotes").addEventListener("click", async () => {
   el("more-menu").removeAttribute("open");
-  el<HTMLInputElement>("f-quote-title").value = `${state.client_name || "Prospect"} - ${state.plan_name || "Quote"}`.trim();
+  el<HTMLInputElement>("f-quote-title").value =
+    `${state.client_name || "Prospect"} - ${state.plan_name || "Quote"}`.trim();
   await renderSavedQuotesList();
   quotesDialog.showModal();
 });
@@ -1065,7 +957,13 @@ el("saved-quotes-list").addEventListener("click", async (e) => {
     const list = await listSavedQuotes();
     const found = list.find((item) => item.id === loadId);
     if (found) {
-      state = structuredClone(found.state);
+      const checked = safeParse(proposalSchema, found.state);
+      if (!checked.success) {
+        el("decode-status").textContent = "Invalid saved quote. Proposal unchanged.";
+        return;
+      }
+      clearSources();
+      state = checked.output;
       syncInputsFromState();
       el("decode-status").textContent = `Loaded saved quote "${found.title}".`;
       quotesDialog.close();
@@ -1104,14 +1002,18 @@ function buildBlankState(): ProposalState {
     show_branding: true,
     show_pillars: true,
     advisor_name: state.advisor_name || localStorage.getItem("jpos_advisor_name") || "Jay",
-    agency_phone: state.agency_phone || localStorage.getItem("jpos_agency_phone") || JPOS_BRAND_ASSETS.defaultAgencyPhone,
-    agency_address: state.agency_address || localStorage.getItem("jpos_agency_address") || JPOS_BRAND_ASSETS.defaultAgencyAddress,
+    agency_phone:
+      state.agency_phone || localStorage.getItem("jpos_agency_phone") || JPOS_BRAND_ASSETS.defaultAgencyPhone,
+    agency_address:
+      state.agency_address || localStorage.getItem("jpos_agency_address") || JPOS_BRAND_ASSETS.defaultAgencyAddress,
     custom_ge_logo: state.custom_ge_logo || "",
     custom_il_logo: state.custom_il_logo || "",
     show_cash_value: true,
     custom_fields: [],
     parse_warnings: [],
-    options: [{ label: "Option A", monthly_myr: "", annual_myr: "", sum_covered_myr: "", recommended: true, highlights: [] }],
+    options: [
+      { label: "Option A", monthly_myr: "", annual_myr: "", sum_covered_myr: "", recommended: true, highlights: [] },
+    ],
     matrix_rows: [],
   };
 }
@@ -1123,7 +1025,7 @@ el("btn-reset-all").addEventListener("click", () => {
 });
 el("btn-cancel-reset").addEventListener("click", () => resetDialog.close());
 el("btn-confirm-reset").addEventListener("click", () => {
-  loadedParsedQuotes = [];
+  clearSources();
   state = buildBlankState();
   el<HTMLInputElement>("pdf-input").value = "";
   el("file-chips").innerHTML = "";
@@ -1148,7 +1050,9 @@ document.querySelectorAll<HTMLButtonElement>("[data-orient]").forEach((btn) => {
   btn.addEventListener("click", () => {
     state.orientation = (btn.dataset.orient as Orientation) || "portrait";
     document.body.classList.toggle("orient-landscape", state.orientation === "landscape");
-    document.querySelectorAll<HTMLButtonElement>("[data-orient]").forEach((b) => b.classList.toggle("active", b === btn));
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-orient]")
+      .forEach((b) => b.classList.toggle("active", b === btn));
     renderPreview();
   });
 });
@@ -1169,32 +1073,25 @@ document.querySelectorAll<HTMLButtonElement>(".tab-btn").forEach((btn) => {
 });
 
 el("btn-export-pdf").addEventListener("click", () => exportPdf(state));
-el("btn-export-png").addEventListener("click", () => exportPosterPng(state));
-el("btn-export-docx").addEventListener("click", () => downloadDocx(state));
-el("btn-share-docx").addEventListener("click", async () => {
-  el("more-menu").removeAttribute("open");
-  const bytes = buildDocxUint8Array(state);
-  const slug = `${state.client_name || "client"}-${state.plan_name || "proposal"}`
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-  const file = new File([bytes.buffer as ArrayBuffer], `${slug}.docx`, {
-    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({ title: `${state.client_name || "Client"} Proposal`, files: [file] });
-      return;
-    } catch {
-      // User cancelled or unsupported
-    }
+async function save(format: "png" | "word" | "share") {
+  const snapshot = structuredClone(state);
+  try {
+    if (format === "png") await exportPoster(snapshot);
+    else await (await import("./docx-exporter")).downloadDocx(snapshot, format === "share");
+  } catch (error) {
+    el("decode-status").textContent = "Export failed. " + String(error);
   }
-  downloadDocx(state);
+}
+el("btn-export-png").addEventListener("click", () => save("png"));
+el("btn-export-docx").addEventListener("click", () => save("word"));
+el("btn-share-docx").addEventListener("click", () => {
+  el("more-menu").removeAttribute("open");
+  void save("share");
 });
 
 el("btn-load-sample").addEventListener("click", () => {
   el("more-menu").removeAttribute("open");
-  loadedParsedQuotes = [];
+  clearSources();
   state = structuredClone(SAMPLE_STATE);
   el("decode-status").textContent = "Loaded Miss Pei 3-option i-Great Evo matrix sample.";
   syncInputsFromState();
@@ -1265,8 +1162,9 @@ async function boot(): Promise<void> {
 
   if (params.get("sample") !== "1") {
     const saved = await loadActiveState();
-    if (saved && Array.isArray(saved.options)) {
-      state = saved;
+    const checked = safeParse(proposalSchema, saved);
+    if (checked.success) {
+      state = checked.output;
     }
   }
 
@@ -1278,6 +1176,7 @@ async function boot(): Promise<void> {
   if (savedAddr) state.agency_address = savedAddr;
 
   if (
+    import.meta.env.PROD &&
     "serviceWorker" in navigator &&
     (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")
   ) {
@@ -1292,9 +1191,9 @@ async function boot(): Promise<void> {
   const qMode = params.get("mode");
   if (qMode === "wide" || params.get("wide") === "1") {
     document.body.classList.add("wide-preview");
-    document.querySelectorAll<HTMLButtonElement>("[data-view-mode]").forEach((b) =>
-      b.classList.toggle("active", b.dataset.viewMode === "wide")
-    );
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-view-mode]")
+      .forEach((b) => b.classList.toggle("active", b.dataset.viewMode === "wide"));
   }
   syncInputsFromState();
 

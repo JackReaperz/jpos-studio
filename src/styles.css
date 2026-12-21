@@ -1351,3 +1351,51 @@ td.is-rec-col { background: var(--th-row-tint); }
   .btn-sm { min-height: 34px; }
   .mx-drag-handle { width: 32px; height: 34px; font-size: 16px; }
 }
+
+@font-face {font-family:Inter; font-weight:100 900;src:url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2')}
+@font-face {font-family:Manrope; font-weight:200 800;src:url('@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2')}
+@font-face {font-family:"JetBrains Mono";font-weight:100 800;src:url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2')}
+.custom-field {display:grid;grid-template-columns: minmax(80px,1fr) 2fr 32px;gap:6px}
+.custom-field input {min-width:0;background:var(--surface-solid);border:1px solid var(--hairline-strong);border-radius:6px;padding:6px}
+#poster-preview {container-type:inline-size}
+.quote-poster {
+  background:linear-gradient(160deg,#103a41,#071418 65%);color:#f4f7f8;
+  width:100%;aspect-ratio:4/5;padding:5%;font:500 2.25cqw/1.25 Inter,sans-serif;
+  display:flex;flex-direction:column;gap:2cqw;overflow-wrap:anywhere;
+}
+.quote-poster h2 {font:700 4cqw/1.15 Manrope,sans-serif;margin:1cqw 0}
+.quote-poster small,.quote-line b {color:#62e7d9}
+.quote-options {display:flex;flex-direction:column;gap:1.3cqw;flex:1}
+.quote-options section {flex:1;min-width:0;padding:1.6cqw 2cqw;background:#10262c;border-left:0.8cqw solid #00a9b5;border-radius:1cqw;display:flex;flex-direction:column;justify-content:center;gap:0.65cqw}
+.quote-options .chosen {border-color:#f5a623;background:#263230}
+.quote-options em {font-style:normal;color:#ffca71}
+.quote-line {display:flex;justify-content:space-between;gap:1cqw}
+.quote-line strong,.quote-line b {font:700 3cqw/1.15 Manrope,sans-serif}
+.quote-poster footer {border-top:1px solid #427078;padding-top:1.2cqw;font-size:1.9cqw}
+.quote-poster.wide {aspect-ratio:16/9;padding:3%;font-size:1.45cqw}
+.quote-poster.wide h2 {font-size:2.8cqw}
+.quote-poster.wide .quote-options {flex-direction:row}
+.quote-poster.wide section {padding:1.1cqw;justify-content:flex-start}
+.quote-poster.wide .quote-line {flex-direction:column}
+.quote-poster.wide .quote-line :is(b,strong) {font-size:1.8cqw}
+.quote-poster.wide footer {font-size:1.25cqw}
+
+.quote-poster:not(.wide):has(section:nth-child(4)) {
+  padding: 4%;
+  gap: 1.5cqw;
+  font-size: 2.05cqw;
+}
+.quote-poster:not(.wide):has(section:nth-child(4)) section {
+  padding: 1cqw 1.6cqw;
+  gap: 0.45cqw;
+}
+.quote-poster:not(.wide):has(section:nth-child(4)) .quote-line :is(b,strong) {
+  font-size: 2.65cqw;
+}
+.quote-poster.wide:has(section:nth-child(4)) section {
+  font-size: 1.25cqw;
+  gap: 0.45cqw;
+}
+.quote-poster.wide:has(section:nth-child(4)) .quote-line :is(b,strong) {
+  font-size: 1.55cqw;
+}

@@ -1,3 +1,4 @@
+import { translate } from "./language";
 import { JPOS_BRAND_ASSETS } from "./brand-assets";
 import { buildComparisonMatrix, detectPlanTheme } from "./mpos-parser";
 import type {
@@ -172,7 +173,15 @@ export function isMultiPlanState(state: ProposalState): boolean {
   if (state.plan_theme === "multi") return true;
   if (state.is_multi_plan) return true;
   const opts = Array.isArray(state.options) ? state.options : [];
-  const distinctPlans = new Set(opts.map((o) => String(o.plan_name || "").toLowerCase().trim()).filter(Boolean));
+  const distinctPlans = new Set(
+    opts
+      .map((o) =>
+        String(o.plan_name || "")
+          .toLowerCase()
+          .trim(),
+      )
+      .filter(Boolean),
+  );
   return distinctPlans.size > 1;
 }
 
@@ -232,7 +241,12 @@ export function fmtRm(amount: unknown): string {
 }
 
 export function getTerminology(productLine?: ProductLine) {
-  const line: ProductLine = String(productLine || "takaful").trim().toLowerCase() === "conventional" ? "conventional" : "takaful";
+  const line: ProductLine =
+    String(productLine || "takaful")
+      .trim()
+      .toLowerCase() === "conventional"
+      ? "conventional"
+      : "takaful";
   if (line === "conventional") {
     return {
       line,
@@ -279,15 +293,28 @@ export function getTerminology(productLine?: ProductLine) {
 
 export function checkCompliance(text: string, productLine?: ProductLine): ComplianceReport {
   const src = String(text || "");
-  const line: ProductLine = String(productLine || "takaful").toLowerCase() === "conventional" ? "conventional" : "takaful";
+  const line: ProductLine =
+    String(productLine || "takaful").toLowerCase() === "conventional" ? "conventional" : "takaful";
   const findings: ComplianceFinding[] = [];
 
   const hardGeneral: Array<[RegExp, string, string]> = [
-    [/\bmotor\s+(?:takaful|insurance)\b/gi, "OUT_OF_SCOPE_GENERAL", "General Takaful (motor) is outside Personal Takaful scope."],
+    [
+      /\bmotor\s+(?:takaful|insurance)\b/gi,
+      "OUT_OF_SCOPE_GENERAL",
+      "General Takaful (motor) is outside Personal Takaful scope.",
+    ],
     [/\bcar\s+insurance\b/gi, "OUT_OF_SCOPE_GENERAL", "Car insurance is outside Personal Takaful scope."],
     [/\broadtax\b/gi, "OUT_OF_SCOPE_GENERAL", "Roadtax/motor renewal is outside Personal Takaful scope."],
-    [/\bfire\s+(?:takaful|insurance)\b/gi, "OUT_OF_SCOPE_GENERAL", "Fire/home general Takaful is outside Personal Takaful scope."],
-    [/\btravel\s+(?:takaful|insurance)\b/gi, "OUT_OF_SCOPE_GENERAL", "Travel Takaful is outside Personal Takaful scope."],
+    [
+      /\bfire\s+(?:takaful|insurance)\b/gi,
+      "OUT_OF_SCOPE_GENERAL",
+      "Fire/home general Takaful is outside Personal Takaful scope.",
+    ],
+    [
+      /\btravel\s+(?:takaful|insurance)\b/gi,
+      "OUT_OF_SCOPE_GENERAL",
+      "Travel Takaful is outside Personal Takaful scope.",
+    ],
   ];
   const hardMisleading: Array<[RegExp, string, string]> = [
     [/\bguaranteed\s+returns?\b/gi, "MISLEADING_CLAIM", "BNM/MTA prohibit claiming guaranteed investment returns."],
@@ -295,14 +322,30 @@ export function checkCompliance(text: string, productLine?: ProductLine): Compli
     [/\bpasti\s+untung\b/gi, "MISLEADING_CLAIM", "BNM/MTA prohibit claiming certain profits."],
     [/\brisk[-\s]?free\b/gi, "MISLEADING_CLAIM", "Do not claim plans are risk-free."],
     [/\bbebas\s+risiko\b/gi, "MISLEADING_CLAIM", "Do not claim plans are risk-free."],
-    [/\b100%\s+cover(?:s|ed)?\s+everything\b/gi, "MISLEADING_CLAIM", "Avoid absolute coverage claims; waiting periods apply."],
+    [
+      /\b100%\s+cover(?:s|ed)?\s+everything\b/gi,
+      "MISLEADING_CLAIM",
+      "Avoid absolute coverage claims; waiting periods apply.",
+    ],
     [/\bno\s+exclusions?\b/gi, "MISLEADING_CLAIM", "All plans carry underwriting terms and exclusions."],
-    [/\bfree\s+(?:medical\s+card|takaful|insurance|coverage)\b/gi, "MISLEADING_CLAIM", "Avoid misleading 'free' coverage claims."],
+    [
+      /\bfree\s+(?:medical\s+card|takaful|insurance|coverage)\b/gi,
+      "MISLEADING_CLAIM",
+      "Avoid misleading 'free' coverage claims.",
+    ],
     [/\btakaful\s+percuma\b/gi, "MISLEADING_CLAIM", "Avoid misleading 'takaful percuma' claims."],
-    [/\b(?:guaranteed|confirm)\s+(?:approval|lulus)\b/gi, "MISLEADING_CLAIM", "Underwriting approval is never guaranteed."],
+    [
+      /\b(?:guaranteed|confirm)\s+(?:approval|lulus)\b/gi,
+      "MISLEADING_CLAIM",
+      "Underwriting approval is never guaranteed.",
+    ],
   ];
   const warnFear: Array<[RegExp, string, string]> = [
-    [/\b(?:die\s+tomorrow|mati\s+esok|before\s+it'?s\s+too\s+late|last\s+chance\s+today)\b/gi, "HIGH_PRESSURE_FEAR", "Avoid fear-mongering or high-pressure urgency."],
+    [
+      /\b(?:die\s+tomorrow|mati\s+esok|before\s+it'?s\s+too\s+late|last\s+chance\s+today)\b/gi,
+      "HIGH_PRESSURE_FEAR",
+      "Avoid fear-mongering or high-pressure urgency.",
+    ],
   ];
 
   const scan = (rules: Array<[RegExp, string, string]>, severity: "error" | "warning") => {
@@ -327,17 +370,33 @@ export function checkCompliance(text: string, productLine?: ProductLine): Compli
         [/\binsured\b/gi, "CONVENTIONAL_TERM", "Use 'participant' / 'peserta' instead of 'insured' for Takaful."],
         [/\binsurer\b/gi, "CONVENTIONAL_TERM", "Use 'Takaful operator' instead of 'insurer'."],
       ],
-      "warning"
+      "warning",
     );
   } else {
     scan(
       [
-        [/\bhibah\s+takaful\b/gi, "TAKAFUL_TERM_IN_CONVENTIONAL", "Use nomination/trust terms instead of 'Hibah Takaful' for Conventional Life."],
-        [/\bsumbangan\b/gi, "TAKAFUL_TERM_IN_CONVENTIONAL", "Use 'premium' instead of 'sumbangan' for Conventional Life."],
-        [/\bsijil\s+takaful\b/gi, "TAKAFUL_TERM_IN_CONVENTIONAL", "Use 'policy' / 'polisi' instead of 'sijil takaful'."],
-        [/\b(?:shariah[-\s]?compliant|patuh\s+syariah)\b/gi, "TAKAFUL_TERM_IN_CONVENTIONAL", "Do not label Conventional Life as Shariah-compliant."],
+        [
+          /\bhibah\s+takaful\b/gi,
+          "TAKAFUL_TERM_IN_CONVENTIONAL",
+          "Use nomination/trust terms instead of 'Hibah Takaful' for Conventional Life.",
+        ],
+        [
+          /\bsumbangan\b/gi,
+          "TAKAFUL_TERM_IN_CONVENTIONAL",
+          "Use 'premium' instead of 'sumbangan' for Conventional Life.",
+        ],
+        [
+          /\bsijil\s+takaful\b/gi,
+          "TAKAFUL_TERM_IN_CONVENTIONAL",
+          "Use 'policy' / 'polisi' instead of 'sijil takaful'.",
+        ],
+        [
+          /\b(?:shariah[-\s]?compliant|patuh\s+syariah)\b/gi,
+          "TAKAFUL_TERM_IN_CONVENTIONAL",
+          "Do not label Conventional Life as Shariah-compliant.",
+        ],
       ],
-      "warning"
+      "warning",
     );
   }
 
@@ -369,7 +428,14 @@ export function checkCompliance(text: string, productLine?: ProductLine): Compli
 
 function isGapValue(val: unknown): boolean {
   const s = String(val === null || val === undefined ? "" : val).trim();
-  return !s || s === "-" || /^not\s*included$/i.test(s) || /^tidak\s*termasuk$/i.test(s) || /^no$/i.test(s) || /^none$/i.test(s);
+  return (
+    !s ||
+    s === "-" ||
+    /^not\s*included$/i.test(s) ||
+    /^tidak\s*termasuk$/i.test(s) ||
+    /^no$/i.test(s) ||
+    /^none$/i.test(s)
+  );
 }
 
 function formatMatrixCell(rawVal: unknown, lang: DocLang): string {
@@ -390,8 +456,9 @@ function formatMatrixCell(rawVal: unknown, lang: DocLang): string {
 function shouldMergeRowCells(row: MatrixRow, options: OptionItem[]): boolean {
   if (!options || options.length <= 1) return false;
   const lbl = String(row.label || "");
-  const autoMergeEligible =
-    /khairat|compassionate|deductible|outpatient|early\s+enhancer|investment\s+booster/i.test(lbl);
+  const autoMergeEligible = /khairat|compassionate|deductible|outpatient|early\s+enhancer|investment\s+booster/i.test(
+    lbl,
+  );
   if (!autoMergeEligible && !row.merge_same) return false;
   const vals = options.map((_, i) => String((row.values && row.values[i]) || "").trim());
   if (!vals[0] || isGapValue(vals[0])) return false;
@@ -402,14 +469,7 @@ function shouldMergeRowCells(row: MatrixRow, options: OptionItem[]): boolean {
 function translateSectionLabel(section: string, lang: DocLang): string {
   const s = String(section || "Protection & Benefits").trim();
   if (lang !== "bm") return s;
-  const map: Record<string, string> = {
-    "PLAN OVERVIEW": "RINGKASAN PELAN",
-    "PROTECTION & BENEFITS": "PERLINDUNGAN & MANFAAT",
-    "BENEFIT & FEATURES": "MANFAAT & CIRI-CIRI",
-    "MEDICAL & HOSPITALIZATION": "PERUBATAN & HOSPITAL",
-    "PROJECTED CASH VALUE @ 5% P.A. (NON-GUARANTEED)": "NILAI TUNAI DIJANGKA @ 5% SETAHUN (TIDAK DIJAMIN)",
-  };
-  return map[s.toUpperCase()] || s;
+  return translate(lang)("sections." + s.toUpperCase().replaceAll(".", "_"), { defaultValue: s });
 }
 
 function getResolvedMatrixRows(state: ProposalState, options: OptionItem[]): MatrixRow[] {
@@ -422,7 +482,7 @@ function getResolvedMatrixRows(state: ProposalState, options: OptionItem[]): Mat
     state.coverage_term,
     state.show_cash_value,
     null,
-    state.plan_name
+    state.plan_name,
   );
 }
 
@@ -436,10 +496,28 @@ function formatSmokerDisplay(raw: string, isBm: boolean): string {
 
 function getVisibleOptionPairs(state: ProposalState): Array<{ opt: OptionItem; origIdx: number }> {
   const raw = Array.isArray(state.options) ? state.options.slice(0, 5) : [];
-  const visible = raw
-    .map((opt, origIdx) => ({ opt, origIdx }))
-    .filter((pair) => !pair.opt.hidden);
-  return visible.length > 0 ? visible : raw.map((opt, origIdx) => ({ opt, origIdx }));
+  const visible = raw.map((opt, origIdx) => ({ opt, origIdx })).filter((pair) => !pair.opt.hidden);
+  return visible;
+}
+
+export function coverageText(state: ProposalState, index: number) {
+  const opt = state.options[index];
+  if (opt.plan_theme === "majestik") {
+    return state.matrix_rows.find((row) => /^Death (or|\/) (Total|TPD)/i.test(row.label))?.values[index] || "—";
+  }
+  return fmtRm(opt.sum_covered_myr);
+}
+
+export function visibleProposal(state: ProposalState): ProposalState {
+  const pairs = getVisibleOptionPairs(state);
+  return {
+    ...state,
+    options: pairs.map((p) => p.opt),
+    matrix_rows: getResolvedMatrixRows(state, state.options).map((row) => ({
+      ...row,
+      values: pairs.map((p) => row.values[p.origIdx] ?? ""),
+    })),
+  };
 }
 
 export function buildSummarySheetHtml(state: ProposalState, spotlightColIdx?: number | null): string {
@@ -449,16 +527,9 @@ export function buildSummarySheetHtml(state: ProposalState, spotlightColIdx?: nu
   const lang: DocLang = String(state.doc_lang || "en").toLowerCase() === "bm" ? "bm" : "en";
   const isBm = lang === "bm";
   const isLandscape = state.orientation === "landscape";
-  const visiblePairs = getVisibleOptionPairs(state);
-  const options = visiblePairs.map((p) => p.opt);
-  const fullMatrixRows = getResolvedMatrixRows(state, state.options || []);
-  const matrixRows: MatrixRow[] = fullMatrixRows.map((row) => ({
-    ...row,
-    values: visiblePairs.map((p) => (Array.isArray(row.values) ? row.values[p.origIdx] ?? "" : "")),
-  }));
+  const { options, matrix_rows: matrixRows } = visibleProposal(state);
   const customFields = (state.custom_fields || []).filter((f) => f && (f.label || f.value));
-  const hasSpotlight =
-    typeof spotlightColIdx === "number" && spotlightColIdx >= 0 && spotlightColIdx < options.length;
+  const hasSpotlight = typeof spotlightColIdx === "number" && spotlightColIdx >= 0 && spotlightColIdx < options.length;
 
   const profileBits = [
     state.age ? `ANB: ${esc(state.age)} ${isBm ? "Tahun" : "Yrs"}` : "ANB: N/A",
@@ -511,7 +582,7 @@ export function buildSummarySheetHtml(state: ProposalState, spotlightColIdx?: nu
     if (shouldMergeRowCells(row, options)) {
       const firstVal = Array.isArray(row.values) ? row.values[0] : "";
       tbodyRows.push(
-        `<tr class="${isKhairat ? "khairat-row" : ""}"><td class="feat-col">${escMultiline(row.label || (isBm ? "Manfaat" : "Benefit"))}</td><td colspan="${options.length}" class="merged-cell">${formatMatrixCell(firstVal, lang)}</td></tr>`
+        `<tr class="${isKhairat ? "khairat-row" : ""}"><td class="feat-col">${escMultiline(row.label || (isBm ? "Manfaat" : "Benefit"))}</td><td colspan="${options.length}" class="merged-cell">${formatMatrixCell(firstVal, lang)}</td></tr>`,
       );
       return;
     }
@@ -526,7 +597,7 @@ export function buildSummarySheetHtml(state: ProposalState, spotlightColIdx?: nu
       .join("");
 
     tbodyRows.push(
-      `<tr class="${isKhairat ? "khairat-row" : ""}"><td class="feat-col">${escMultiline(row.label || (isBm ? "Manfaat" : "Benefit"))}</td>${cellsHtml}</tr>`
+      `<tr class="${isKhairat ? "khairat-row" : ""}"><td class="feat-col">${escMultiline(row.label || (isBm ? "Manfaat" : "Benefit"))}</td>${cellsHtml}</tr>`,
     );
   });
 
@@ -550,8 +621,7 @@ export function buildSummarySheetHtml(state: ProposalState, spotlightColIdx?: nu
   const pillarsHtml =
     state.show_pillars !== false
       ? `<div class="sheet-pillars-strip">${ADVISORY_PILLARS.map(
-          (p) =>
-            `<div class="pillar-pill" style="background:${p.bg};border-color:${p.border};">${esc(p.label)}</div>`
+          (p) => `<div class="pillar-pill" style="background:${p.bg};border-color:${p.border};">${esc(p.label)}</div>`,
         ).join("")}</div>`
       : "";
 
@@ -564,8 +634,8 @@ export function buildSummarySheetHtml(state: ProposalState, spotlightColIdx?: nu
   const brandStripHtml =
     showBrand && (geSrc || ilSrc)
       ? `<div class="sheet-brand-strip">
-          <div class="brand-ge-slot">${geSrc ? `<img class="brand-ge-img" src="${geSrc}" alt="Great Eastern" />` : esc(terms.operator)}</div>
-          <div class="brand-il-slot">${ilSrc ? `<img class="brand-il-img" src="${ilSrc}" alt="Icon Legacy" />` : "Icon Legacy"}</div>
+          <div class="brand-ge-slot">${geSrc ? `<img class="brand-ge-img" src="${esc(geSrc)}" alt="Great Eastern" />` : esc(terms.operator)}</div>
+          <div class="brand-il-slot">${ilSrc ? `<img class="brand-il-img" src="${esc(ilSrc)}" alt="Icon Legacy" />` : "Icon Legacy"}</div>
           <div class="brand-contact-slot">
             <div class="bc-tel">Tel: ${esc(agPhone)}</div>
             <div class="bc-addr">${esc(agAddr)}</div>
@@ -601,8 +671,12 @@ export function buildSummarySheetHtml(state: ProposalState, spotlightColIdx?: nu
 
   const planHeadline = isMulti
     ? isBm
-      ? "PERBANDINGAN PELBAGAI PELAN TAKAFUL"
-      : "MULTI-PLAN TAKAFUL COMPARISON"
+      ? state.product_line === "conventional"
+        ? "PERBANDINGAN PELBAGAI PELAN INSURANS"
+        : "PERBANDINGAN PELBAGAI PELAN TAKAFUL"
+      : state.product_line === "conventional"
+        ? "MULTI-PLAN INSURANCE COMPARISON"
+        : "MULTI-PLAN TAKAFUL COMPARISON"
     : `${state.plan_name || (isBm ? "Perlindungan Peribadi" : "Personal Protection")} - ${isBm ? "PERBANDINGAN PELAN" : "SIDE-BY-SIDE COMPARISON"}`;
 
   return `
@@ -746,12 +820,13 @@ export function buildNanoBananaPrompt(state: ProposalState): string {
   const ratioDesc = isLandscape
     ? "16:9 widescreen landscape infographic (1600x900)"
     : "4:5 vertical mobile infographic (1080x1350)";
-  const options = Array.isArray(state.options) ? state.options.slice(0, 5) : [];
+  state = visibleProposal(state);
+  const options = state.options;
   const matrixRows = getResolvedMatrixRows(state, options);
 
   const optLines = options.map((opt, idx) => {
     const rec = opt.recommended ? " [RECOMMENDED GOLD/AMBER HIGHLIGHT]" : "";
-    return `Column ${idx + 1}: ${sanitizeNoEmDash(opt.label)}${rec} | ${fmtRm(opt.monthly_myr)}/mo (${fmtRm(opt.annual_myr)}/yr) | ${terms.coverLabel}: ${fmtRm(opt.sum_covered_myr)}`;
+    return `Column ${idx + 1}: ${sanitizeNoEmDash(opt.label)}${rec} | ${fmtRm(opt.monthly_myr)}/mo (${fmtRm(opt.annual_myr)}/yr) | ${terms.coverLabel}: ${coverageText(state, idx)}`;
   });
 
   const gapRows: string[] = [];
@@ -771,219 +846,8 @@ export function buildNanoBananaPrompt(state: ProposalState): string {
       `Side-by-Side Comparison Columns:\n${optLines.join("\n")}\n` +
       `Key Benefit & Gap Matrix Rows (highlight any "Not Included" cells subtly in muted gray and checkmarks in Teal):\n${gapRows.join("\n")}` +
       promoLine +
-      `\nFooter micro-text: "${terms.operator} illustration summary. Actual terms follow underwriting & official PDS."`
+      `\nFooter micro-text: "${terms.operator} illustration summary. Actual terms follow underwriting & official PDS."`,
   );
-}
-
-function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-  const words = sanitizeNoEmDash(text).split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let current = "";
-  for (const word of words) {
-    const test = current ? `${current} ${word}` : word;
-    if (ctx.measureText(test).width <= maxWidth) {
-      current = test;
-    } else {
-      if (current) lines.push(current);
-      current = word;
-    }
-  }
-  if (current) lines.push(current);
-  return lines;
-}
-
-function roundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-  fill?: string,
-  stroke?: string,
-  lineWidth?: number
-): void {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
-  if (fill) {
-    ctx.fillStyle = fill;
-    ctx.fill();
-  }
-  if (stroke) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = lineWidth || 2;
-    ctx.stroke();
-  }
-}
-
-export function renderPosterCanvas(canvas: HTMLCanvasElement | null, state: ProposalState): void {
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const isLandscape = state.orientation === "landscape";
-  const W = isLandscape ? 1600 : 1080;
-  const H = isLandscape ? 900 : 1350;
-  canvas.width = W;
-  canvas.height = H;
-
-  const terms = getTerminology(state.product_line);
-  const options = Array.isArray(state.options) ? state.options.slice(0, 5) : [];
-
-  const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-  bgGrad.addColorStop(0, "#071418");
-  bgGrad.addColorStop(1, "#0B2229");
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, W, H);
-
-  const radGrad = ctx.createRadialGradient(W * 0.85, H * 0.1, 10, W * 0.85, H * 0.1, W * 0.48);
-  radGrad.addColorStop(0, "rgba(0, 169, 181, 0.20)");
-  radGrad.addColorStop(1, "rgba(0, 169, 181, 0)");
-  ctx.fillStyle = radGrad;
-  ctx.fillRect(0, 0, W, H);
-
-  const padX = 56;
-  let curY = isLandscape ? 54 : 66;
-
-  ctx.fillStyle = "#00A9B5";
-  ctx.font = `700 ${isLandscape ? 17 : 19}px "Manrope", "Segoe UI", sans-serif`;
-  ctx.fillText(sanitizeNoEmDash(`ICON LEGACY  |  ${terms.operator.toUpperCase()}`), padX, curY);
-  curY += isLandscape ? 44 : 52;
-
-  ctx.fillStyle = "#F4F7F8";
-  ctx.font = `700 ${isLandscape ? 42 : 46}px "Manrope", "Segoe UI", sans-serif`;
-  ctx.fillText(sanitizeNoEmDash(`${state.client_name || "Client"}'s ${state.plan_name || "Protection"} Options`), padX, curY);
-  curY += isLandscape ? 30 : 36;
-
-  ctx.fillStyle = "#8BA4AD";
-  ctx.font = `500 ${isLandscape ? 18 : 20}px "Inter", "Segoe UI", sans-serif`;
-  ctx.fillText(sanitizeNoEmDash([state.payment_term, state.coverage_term].filter(Boolean).join(" | ")), padX, curY);
-  curY += isLandscape ? 34 : 42;
-
-  const count = Math.max(1, options.length);
-  if (isLandscape) {
-    const gap = 16;
-    const cardW = (W - padX * 2 - gap * (count - 1)) / count;
-    const cardH = 490;
-    options.forEach((opt, i) => {
-      const cx = padX + i * (cardW + gap);
-      const isRec = Boolean(opt.recommended);
-      roundRect(ctx, cx, curY, cardW, cardH, 14, "#0B1D23", isRec ? "#F5A623" : "#16343E", isRec ? 3 : 1.5);
-      roundRect(ctx, cx, curY, cardW, 7, 4, isRec ? "#F5A623" : "#00A9B5");
-
-      let iy = curY + 42;
-      ctx.fillStyle = isRec ? "#F5A623" : "#F4F7F8";
-      ctx.font = `700 ${count > 3 ? 19 : 22}px "Manrope", sans-serif`;
-      ctx.fillText(sanitizeNoEmDash(opt.label || `Option ${i + 1}`), cx + 18, iy);
-      iy += 46;
-
-      ctx.fillStyle = "#00A9B5";
-      ctx.font = `700 ${count > 3 ? 30 : 36}px "Manrope", sans-serif`;
-      ctx.fillText(fmtRm(opt.monthly_myr), cx + 18, iy);
-      iy += 28;
-
-      ctx.fillStyle = "#8BA4AD";
-      ctx.font = '500 15px "JetBrains Mono", monospace';
-      ctx.fillText(`${fmtRm(opt.annual_myr)} / yr`, cx + 18, iy);
-      iy += 32;
-
-      ctx.fillStyle = "#F4F7F8";
-      ctx.font = '600 16px "Inter", sans-serif';
-      ctx.fillText(`${terms.coverLabel}: ${fmtRm(opt.sum_covered_myr)}`, cx + 18, iy);
-      iy += 32;
-
-      ctx.fillStyle = "#B8CDD4";
-      ctx.font = '400 15px "Inter", sans-serif';
-      (opt.highlights || []).slice(0, 4).forEach((hl) => {
-        wrapLines(ctx, `+ ${hl}`, cardW - 36).slice(0, 2).forEach((ln) => {
-          if (iy < curY + cardH - 24) {
-            ctx.fillText(ln, cx + 18, iy);
-            iy += 22;
-          }
-        });
-        iy += 4;
-      });
-    });
-  } else {
-    const gap = 14;
-    const availH = 920;
-    const cardH = Math.min(240, Math.floor((availH - gap * (count - 1)) / count));
-    const cardW = W - padX * 2;
-    options.forEach((opt, i) => {
-      const isRec = Boolean(opt.recommended);
-      roundRect(ctx, padX, curY, cardW, cardH, 16, "#0B1D23", isRec ? "#F5A623" : "#16343E", isRec ? 3 : 1.5);
-      roundRect(ctx, padX, curY, 9, cardH, 4, isRec ? "#F5A623" : "#00A9B5");
-
-      ctx.fillStyle = isRec ? "#F5A623" : "#F4F7F8";
-      ctx.font = '700 24px "Manrope", sans-serif';
-      ctx.fillText(sanitizeNoEmDash(opt.label || `Option ${i + 1}`), padX + 28, curY + 44);
-
-      ctx.fillStyle = "#B8CDD4";
-      ctx.font = '600 20px "Inter", sans-serif';
-      ctx.fillText(`${terms.coverLabel}: ${fmtRm(opt.sum_covered_myr)}`, padX + 28, curY + 78);
-
-      ctx.textAlign = "right";
-      ctx.fillStyle = "#00A9B5";
-      ctx.font = '700 34px "Manrope", sans-serif';
-      ctx.fillText(`${fmtRm(opt.monthly_myr)}/mo`, padX + cardW - 26, curY + 48);
-      ctx.fillStyle = "#8BA4AD";
-      ctx.font = '500 17px "JetBrains Mono", monospace';
-      ctx.fillText(`${fmtRm(opt.annual_myr)}/yr`, padX + cardW - 26, curY + 76);
-      ctx.textAlign = "left";
-
-      const hlStr = (opt.highlights || []).slice(0, 3).join("  |  ");
-      ctx.fillStyle = "#8BA4AD";
-      ctx.font = '400 16px "Inter", sans-serif';
-      let hy = curY + 114;
-      wrapLines(ctx, hlStr, cardW - 56).slice(0, 2).forEach((ln) => {
-        if (hy < curY + cardH - 16) {
-          ctx.fillText(ln, padX + 28, hy);
-          hy += 23;
-        }
-      });
-      curY += cardH + gap;
-    });
-  }
-
-  const footY = H - (isLandscape ? 68 : 96);
-  ctx.strokeStyle = "#16343E";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(padX, footY);
-  ctx.lineTo(W - padX, footY);
-  ctx.stroke();
-
-  const posterAdvisor = (state.advisor_name || "Jay").trim() || "Jay";
-  ctx.fillStyle = "#F4F7F8";
-  ctx.font = '700 18px "Manrope", sans-serif';
-  ctx.fillText(`${posterAdvisor} | Icon Legacy (${terms.operator})`, padX, footY + 34);
-  ctx.fillStyle = "#7F9CA6";
-  ctx.font = '400 13px "Inter", sans-serif';
-  ctx.fillText("For illustration summary only. Actual terms follow underwriting, waiting periods & official PDS.", padX, footY + 56);
-}
-
-export function exportPosterPng(state: ProposalState): void {
-  const canvas = document.createElement("canvas");
-  renderPosterCanvas(canvas, state);
-  const dataUrl = canvas.toDataURL("image/png");
-  const slug = `${state.client_name || "client"}-${state.plan_name || "proposal"}-${state.orientation || "portrait"}`
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-  const a = document.createElement("a");
-  a.href = dataUrl;
-  a.download = `${slug}-backup-poster.png`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
 }
 
 function detectGapPitch(state: ProposalState, options: OptionItem[]): { en: string; bm: string } {
@@ -1009,18 +873,19 @@ export function buildWhatsAppPitches(state: ProposalState) {
   const terms = getTerminology(state.product_line);
   const clientName = sanitizeNoEmDash(state.client_name || "there");
   const planName = sanitizeNoEmDash(state.plan_name || "Protection");
-  const options = Array.isArray(state.options) ? state.options.slice(0, 5) : [];
+  state = visibleProposal(state);
+  const options = state.options;
   const slotEn = sanitizeNoEmDash(state.meeting_slot_en || "our upcoming chat");
   const slotBm = sanitizeNoEmDash(state.meeting_slot_bm || "sesi kita nanti");
 
-  const linesEn = options.map((opt) => {
-    const tag = opt.recommended ? " (my pick)" : "";
-    return `- ${sanitizeNoEmDash(opt.label || "Option")}${tag}: ${fmtRm(opt.sum_covered_myr)} ${terms.coverLabel} | ${fmtRm(opt.monthly_myr)}/mo`;
+  const linesEn = options.map((opt, idx) => {
+    const tag = opt.recommended ? " (" + translate("en")("pick") + ")" : "";
+    return `- ${sanitizeNoEmDash(opt.label || "Option")}${tag}: ${coverageText(state, idx)} ${terms.coverLabel} | ${fmtRm(opt.monthly_myr)}/mo`;
   });
   const linesBm = options.map((opt, idx) => {
     const lbl = sanitizeNoEmDash(opt.label || `Pilihan ${idx + 1}`).replace(/^Option\b/i, "Pilihan");
-    const tag = opt.recommended ? " (cadangan saya)" : "";
-    return `- ${lbl}${tag}: Perlindungan ${fmtRm(opt.sum_covered_myr)} | ${fmtRm(opt.monthly_myr)}/bln`;
+    const tag = opt.recommended ? " (" + translate("bm")("pick") + ")" : "";
+    return `- ${lbl}${tag}: Perlindungan ${coverageText(state, idx)} | ${fmtRm(opt.monthly_myr)}/bln`;
   });
 
   const gapCallout = detectGapPitch(state, options);
@@ -1036,7 +901,7 @@ export function buildWhatsAppPitches(state: ProposalState) {
       linesEn.join("\n") +
       gapCallout.en +
       promoEn +
-      `\n\nSending the 1-page summary right after this. Have a quick glance before ${slotEn} and let me know which monthly range feels most comfortable! (Subject to underwriting & official PDS.)`
+      `\n\nSending the 1-page summary right after this. Have a quick glance before ${slotEn} and let me know which monthly range feels most comfortable! (Subject to underwriting & official PDS.)`,
   );
 
   const bm = sanitizeNoEmDash(
@@ -1044,7 +909,7 @@ export function buildWhatsAppPitches(state: ProposalState) {
       linesBm.join("\n") +
       gapCallout.bm +
       promoBm +
-      `\n\nSaya hantar ringkasan 1 muka surat lepas ni ya. Tengok santai-santai sebelum ${slotBm}, nanti beritahu anggaran bulanan mana yang paling selesa! (Tertakluk kepada pengunderaitan & PDS rasmi.)`
+      `\n\nSaya hantar ringkasan 1 muka surat lepas ni ya. Tengok santai-santai sebelum ${slotBm}, nanti beritahu anggaran bulanan mana yang paling selesa! (Tertakluk kepada pengunderaitan & PDS rasmi.)`,
   );
 
   return {
