@@ -1,0 +1,18 @@
+[tasks.install]
+run = "npm install --ignore-scripts --no-fund"
+
+[tasks.check]
+run = "npm run typecheck"
+
+[tasks.build]
+run = "npm run build"
+
+[tasks.dev]
+run = "npm run dev"
+
+[tasks.test]
+run = "npm test"
+
+[tasks.browser]
+depends = ["build"]
+run = "node tests/browser.mjs"

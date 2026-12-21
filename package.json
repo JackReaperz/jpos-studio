@@ -11,14 +11,26 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "latest",
+    "@fontsource-variable/jetbrains-mono": "latest",
+    "@fontsource-variable/manrope": "latest",
     "@panzoom/panzoom": "^4.6.2",
+    "@zumer/snapdom": "latest",
+    "decimal.js": "latest",
+    "docx": "latest",
+    "i18next": "latest",
     "idb-keyval": "^6.3.0",
+    "lit": "latest",
     "pdf-oxide-wasm": "^0.3.77",
-    "sortablejs": "^1.15.7"
+    "sortablejs": "^1.15.7",
+    "valibot": "latest"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/sortablejs": "^1.15.9",
+    "fflate": "latest",
+    "playwright-core": "latest",
+    "prettier": "latest",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
     "vite": "^6.2.0",

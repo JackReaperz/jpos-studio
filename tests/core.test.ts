@@ -1,7 +1,9 @@
+import { validateBatch } from "../src/import";
 import { describe, expect, it } from "vitest";
 import { buildComparisonMatrix, detectPlanTheme, mergeParsedFiles } from "../src/mpos-parser";
-import { buildSummarySheetHtml, PLAN_THEMES } from "../src/proposal-renderer";
-import { buildDocxUint8Array } from "../src/docx-exporter";
+import { buildWhatsAppPitches, buildSummarySheetHtml, PLAN_THEMES } from "../src/proposal-renderer";
+import { unzipSync, strFromU8 } from "fflate";
+import { wordBlob } from "../src/docx-exporter";
 import type { ParsedQuotation, ProposalState } from "../src/types";
 
 function makeMockQuote(overrides: Partial<ParsedQuotation>): ParsedQuotation {
@@ -38,9 +40,32 @@ function makeMockQuote(overrides: Partial<ParsedQuotation>): ParsedQuotation {
 }
 
 describe("JPOS Studio Core Regression Suite", () => {
+  it("rejects mixed client profiles and incomplete quotations before merging", () => {
+    const quote = makeMockQuote({});
+    expect(() => validateBatch([quote, makeMockQuote({ age: 41 })])).toThrow(/mismatched Age/);
+    expect(() => validateBatch([quote, makeMockQuote({ client_name: "" })])).toThrow(/Client Name/);
+    expect(() => validateBatch([quote, makeMockQuote({ missing_fields: ["Medical Deductible"] })])).toThrow(
+      /Medical Deductible/,
+    );
+  });
+  it("keeps different payment periods on individual plans", () => {
+    const combined = mergeParsedFiles([
+      makeMockQuote({}),
+      makeMockQuote({ payment_term: "20-Year Pay (Monthly)", payment_term_years: 20 }),
+    ])!;
+    expect(combined.payment_term).toBe("");
+    expect(combined.matrix_rows.find((r) => r.label === "Term of Contribution")?.values).toEqual([
+      "40 Years",
+      "20 Years",
+    ]);
+  });
   it("recognizes T MESI250 as i-Medi Signature and T MEEV200 as i-Medi Evolusi", () => {
-    expect(detectPlanTheme("i-Great Evo", [{ name: "T MESI250", sum_covered_myr: 250, monthly_myr: 180, annual_myr: 2160 }])).toBe("signature");
-    expect(detectPlanTheme("i-Great Evo", [{ name: "T MEEV200", sum_covered_myr: 200, monthly_myr: 120, annual_myr: 1440 }])).toBe("evolusi");
+    expect(
+      detectPlanTheme("i-Great Evo", [{ name: "T MESI250", sum_covered_myr: 250, monthly_myr: 180, annual_myr: 2160 }]),
+    ).toBe("signature");
+    expect(
+      detectPlanTheme("i-Great Evo", [{ name: "T MEEV200", sum_covered_myr: 200, monthly_myr: 120, annual_myr: 1440 }]),
+    ).toBe("evolusi");
   });
 
   it("triggers multi-plan comparison with distinct themes when Evo Evolusi + Evo Signature are merged", () => {
@@ -99,6 +124,21 @@ describe("JPOS Studio Core Regression Suite", () => {
     expect(hajj?.values).toEqual(["RM500,000", ""]);
   });
 
+  it("keeps additional and standard lifetime CI separate even at equal amounts", () => {
+    const riders = ["T ALCI", "T LCI"].map((name) => ({
+      name,
+      monthly_myr: 20,
+      annual_myr: 240,
+      sum_covered_myr: 100000,
+    }));
+    const proposal = mergeParsedFiles([makeMockQuote({ riders })])!;
+    expect(proposal.matrix_rows.filter((r) => /Critical Illness/.test(r.label))).toHaveLength(2);
+  });
+  it("uses conditional Majestik coverage in WhatsApp", () => {
+    const proposal = mergeParsedFiles([makeMockQuote({ plan_theme: "majestik", sum_covered_myr: 0 })])!;
+    expect(buildWhatsAppPitches(proposal).en).toContain("Full Refund");
+    expect(buildWhatsAppPitches(proposal).bm).not.toContain("RM0");
+  });
   it("renders Majestik Investment Boosters with visual math and zero PIA/PUA jargon", () => {
     const rows = buildComparisonMatrix(
       [
@@ -133,7 +173,7 @@ describe("JPOS Studio Core Regression Suite", () => {
       "20 Years (Up to Age 60)",
       false,
       null,
-      "i-Great Majestik"
+      "i-Great Majestik",
     );
     const ibRow = rows.find((r) => /Yearly Cash Payouts/i.test(r.label));
     expect(ibRow?.values[0]).toContain("Total Yearly Boosters = RM16,500");
@@ -141,7 +181,7 @@ describe("JPOS Studio Core Regression Suite", () => {
     expect(allText).not.toMatch(/\bPIA\b|\bPUA\b/);
   });
 
-  it("never falls back to Non-Smoker when smoker is blank and generates valid DOCX", () => {
+  it("never falls back to Non-Smoker when smoker is blank and generates valid DOCX", async () => {
     const state: ProposalState = {
       orientation: "portrait",
       client_name: "Test Client",
@@ -163,7 +203,14 @@ describe("JPOS Studio Core Regression Suite", () => {
       custom_fields: [],
       options: [
         { label: "Option A", sum_covered_myr: 100000, monthly_myr: 200, annual_myr: 2400, recommended: true },
-        { label: "Option B (Hidden)", sum_covered_myr: 200000, monthly_myr: 400, annual_myr: 4800, recommended: false, hidden: true },
+        {
+          label: "Option B (Hidden)",
+          sum_covered_myr: 200000,
+          monthly_myr: 400,
+          annual_myr: 4800,
+          recommended: false,
+          hidden: true,
+        },
       ],
       matrix_rows: [{ section: "Protection & Benefits", label: "Death / TPD", values: ["RM100,000", "RM200,000"] }],
     };
@@ -173,10 +220,13 @@ describe("JPOS Studio Core Regression Suite", () => {
     expect(html).toContain("Option A");
     expect(html).not.toContain("Option B (Hidden)");
 
-    const docx = buildDocxUint8Array(state);
-    const docxStr = Buffer.from(docx).toString("latin1");
-    expect(docx.length).toBeGreaterThan(5000);
-    expect(docxStr).toContain("rIdStyles");
-    expect(docxStr).not.toContain("Option B (Hidden)");
+    const blob = await wordBlob(state);
+    const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+    const xml = strFromU8(files["word/document.xml"]);
+    expect(files["word/styles.xml"]).toBeDefined();
+    expect(xml).toContain("Option A");
+    expect(xml).toContain("RM100,000");
+    expect(xml).not.toContain("Option B (Hidden)");
+    expect(xml).not.toContain("RM200,000");
   });
 });

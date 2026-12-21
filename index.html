@@ -10,9 +10,6 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="assets/icon-512.png" />
   <title>JPOS | Icon Legacy Quotation Studio</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Manrope:wght@500;600;700&display=swap" rel="stylesheet" />
 </head>
 <body>
   <div id="app-shell">
@@ -87,7 +84,7 @@
             <div class="step-head-actions" onclick="event.stopPropagation()">
               <div class="segmented" aria-label="Upload mode">
                 <button type="button" class="seg-btn active" data-upload-mode="replace">Replace</button>
-                <button type="button" class="seg-btn" data-upload-mode="append">+ Add Col</button>
+                <button type="button" class="seg-btn" data-upload-mode="append" disabled title="Import the source PDFs first. Adding columns rebuilds the proposal from these PDFs.">+ Add Col</button>
               </div>
               <button type="button" id="btn-clear-pdfs" class="btn btn-sm">Clear</button>
             </div>
@@ -259,7 +256,7 @@
             <option value="Plan Overview"></option>
             <option value="Protection & Benefits"></option>
             <option value="Medical & Hospitalization"></option>
-            <option value="Projected Cash Value @ 5% p.a. (Non-Guaranteed)"></option>
+            <option value="Projected Cash Value (Scenario Y) (Non-Guaranteed)"></option>
           </datalist>
           <datalist id="mx-deductible-list">
             <option value="RM500 / Certificate Year"></option>
@@ -323,7 +320,7 @@
         <div class="preview-bar">
           <div class="tabs">
             <button type="button" class="tab-btn active" data-tab="sheet">1-Page Matrix (PDF / Word)</button>
-            <button type="button" class="tab-btn" data-tab="poster">Nano Banana Poster</button>
+            <button type="button" class="tab-btn" data-tab="poster">WhatsApp PNG</button>
             <button type="button" class="tab-btn" data-tab="pitch">WhatsApp Pitches (EN + BM)</button>
           </div>
           <div class="preview-bar-right">
@@ -349,26 +346,26 @@
               <div class="prompt-box">
                 <div class="sec-head" style="margin-bottom:6px;">
                   <div>
-                    <div class="sec-kicker">NANO BANANA IMAGE PROMPT</div>
-                    <h3 class="sec-title">1-Click Poster Brief</h3>
+                    <div class="sec-kicker">OFFLINE POSTER</div>
+                    <h3 class="sec-title">WhatsApp PNG</h3>
                   </div>
-                  <button type="button" id="btn-copy-nb-prompt" class="btn btn-primary btn-sm">Copy Prompt</button>
+                  <button type="button" id="btn-export-png" class="btn btn-primary btn-sm">Download PNG</button>
                 </div>
-                <div class="status-msg" style="margin-top:0; margin-bottom:8px;">
-                  Paste into Gemini / Nano Banana (or ask Antigravity "generate Nano Banana poster") for a designer infographic matching your decoded numbers.
-                </div>
-                <textarea id="nb-prompt-textarea" class="prompt-textarea"></textarea>
+                <div id="poster-preview"></div>
               </div>
 
               <div class="prompt-box">
                 <div class="sec-head" style="margin-bottom:6px;">
                   <div>
-                    <div class="sec-kicker">OFFLINE BACKUP</div>
-                    <h3 class="sec-title">Instant Fallback PNG</h3>
+                    <div class="sec-kicker">NANO BANANA IMAGE PROMPT</div>
+                    <h3 class="sec-title">1-Click Poster Brief</h3>
                   </div>
-                  <button type="button" id="btn-export-png" class="btn btn-sm">Download PNG</button>
+                  <button type="button" id="btn-copy-nb-prompt" class="btn btn-sm">Copy Prompt</button>
                 </div>
-                <canvas id="poster-canvas" class="poster-canvas-preview"></canvas>
+                <div class="status-msg" style="margin-top:0; margin-bottom:8px;">
+                  This optional prompt includes client details. Remove them before sharing with an external image service. Check any generated figures against the original quote.
+                </div>
+                <textarea id="nb-prompt-textarea" class="prompt-textarea"></textarea>
               </div>
             </div>
           </div>
