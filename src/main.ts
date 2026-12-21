@@ -207,8 +207,8 @@ function scaleSheetToViewport(): void {
   autoFitSheet(sheet);
   const availW = Math.max(300, vp.clientWidth - 48);
   const availH = Math.max(380, vp.clientHeight - 36);
-  const rawW = state.orientation === "landscape" ? 1123 : 794;
-  const rawH = state.orientation === "landscape" ? 794 : 1123;
+  const rawW = sheet.offsetWidth;
+  const rawH = sheet.offsetHeight;
   const scaleW = availW / rawW;
   const scaleH = availH / rawH;
   const baseZoom = previewZoomMode === "page" ? Math.min(scaleW, scaleH) : scaleW;
@@ -221,16 +221,25 @@ function scaleSheetToViewport(): void {
   el("btn-zoom-reset").textContent = `${Math.round(manualZoomMultiplier * 100)}%`;
 }
 
+function updateSpotlight() {
+  el("present-sheet-host").querySelectorAll<HTMLElement>("[data-col-idx]").forEach((cell) => {
+    const focused = Number(cell.dataset.colIdx) === spotlightColIdx;
+    cell.classList.toggle("is-spotlight-col", focused);
+    cell.classList.toggle("is-dimmed-col", spotlightColIdx !== null && !focused);
+  });
+}
+
 function renderPresentSheet(): void {
   const overlay = el("present-overlay");
   if (overlay.classList.contains("hidden")) return;
   const host = el("present-sheet-host");
-  host.innerHTML = buildSummarySheetHtml(state, spotlightColIdx);
+  host.innerHTML = buildSummarySheetHtml(state);
+  updateSpotlight();
   const sheet = host.querySelector<HTMLElement>(".proposal-sheet");
   if (sheet) {
     autoFitSheet(sheet);
-    const rawW = state.orientation === "landscape" ? 1123 : 794;
-    const rawH = state.orientation === "landscape" ? 794 : 1123;
+    const rawW = sheet.offsetWidth;
+    const rawH = sheet.offsetHeight;
     const fitScale = Math.min((window.innerWidth - 32) / rawW, (window.innerHeight - 92) / rawH, 1.15);
     if (presentPanzoom) presentPanzoom.destroy();
     presentPanzoom = Panzoom(host, {
@@ -874,7 +883,7 @@ el("present-sheet-host").addEventListener("click", (e) => {
   const idx = Number(cellEl.dataset.colIdx);
   if (!Number.isFinite(idx)) return;
   spotlightColIdx = spotlightColIdx === idx ? null : idx;
-  renderPresentSheet();
+  updateSpotlight();
 });
 
 window.addEventListener("keydown", (e) => {

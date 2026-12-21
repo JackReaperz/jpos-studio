@@ -520,7 +520,7 @@ export function visibleProposal(state: ProposalState): ProposalState {
   };
 }
 
-export function buildSummarySheetHtml(state: ProposalState, spotlightColIdx?: number | null): string {
+export function buildSummarySheetHtml(state: ProposalState): string {
   const terms = getTerminology(state.product_line);
   const isMulti = isMultiPlanState(state);
   const theme = resolvePlanTheme(state);
@@ -529,7 +529,6 @@ export function buildSummarySheetHtml(state: ProposalState, spotlightColIdx?: nu
   const isLandscape = state.orientation === "landscape";
   const { options, matrix_rows: matrixRows } = visibleProposal(state);
   const customFields = (state.custom_fields || []).filter((f) => f && (f.label || f.value));
-  const hasSpotlight = typeof spotlightColIdx === "number" && spotlightColIdx >= 0 && spotlightColIdx < options.length;
 
   const profileBits = [
     state.age ? `ANB: ${esc(state.age)} ${isBm ? "Tahun" : "Yrs"}` : "ANB: N/A",
@@ -554,9 +553,7 @@ export function buildSummarySheetHtml(state: ProposalState, spotlightColIdx?: nu
         isMulti && opt.plan_name
           ? `<span class="opt-plan-pill" style="background:${colTheme.headerBg};color:${colTheme.headerText};">${esc(opt.plan_name)}</span>`
           : "";
-      const dimClass = hasSpotlight && spotlightColIdx !== idx ? "is-dimmed-col" : "";
-      const focusClass = hasSpotlight && spotlightColIdx === idx ? "is-spotlight-col" : "";
-      return `<th class="opt-th ${isRec ? "is-rec-col" : ""} ${dimClass} ${focusClass}" data-col-idx="${idx}" ${inlineStyle}>
+      return `<th class="opt-th ${isRec ? "is-rec-col" : ""}" data-col-idx="${idx}" ${inlineStyle}>
         <div class="opt-th-top">
           ${planBadge}
           <span class="opt-th-lbl" ${isMulti ? `style="color:${colTxt};"` : ""}>${esc(opt.label || `${isBm ? "Pilihan" : "Option"} ${idx + 1}`)}</span>
@@ -589,10 +586,8 @@ export function buildSummarySheetHtml(state: ProposalState, spotlightColIdx?: nu
     const cellsHtml = options
       .map((opt, idx) => {
         const isRec = Boolean(opt.recommended);
-        const dimClass = hasSpotlight && spotlightColIdx !== idx ? "is-dimmed-col" : "";
-        const focusClass = hasSpotlight && spotlightColIdx === idx ? "is-spotlight-col" : "";
         const raw = Array.isArray(row.values) ? row.values[idx] : "";
-        return `<td class="${isRec ? "is-rec-col" : ""} ${dimClass} ${focusClass}" data-col-idx="${idx}">${formatMatrixCell(raw, lang)}</td>`;
+        return `<td class="${isRec ? "is-rec-col" : ""}" data-col-idx="${idx}">${formatMatrixCell(raw, lang)}</td>`;
       })
       .join("");
 
@@ -650,7 +645,7 @@ export function buildSummarySheetHtml(state: ProposalState, spotlightColIdx?: nu
         ? `<tr><td colspan="${totalCols}" style="padding:16px;text-align:center;color:#334155;">${isBm ? "Tiada baris manfaat dipilih. Tambah baris di Langkah 4." : "No matrix rows added yet. Add a row in Step 4."}</td></tr>`
         : "";
 
-  const featRowBorder = theme.featText.toUpperCase() === "#FFFFFF" ? "rgba(255,255,255,0.42)" : theme.border;
+  const featRowBorder = theme.featText.toUpperCase() === "#FFFFFF" ? "rgba(255,255,255,0.24)" : "var(--grid-line)";
   const themeVars = [
     `--th-banner-bg:${theme.bannerBg}`,
     `--th-banner-text:${theme.bannerText}`,
@@ -784,6 +779,10 @@ export function preparePrintRoot(state: ProposalState): void {
   const orient = state.orientation === "landscape" ? "A4 landscape" : "A4 portrait";
   pageStyle.textContent = `@page { size: ${orient}; margin: 0; }`;
   printRoot.innerHTML = buildSummarySheetHtml(state);
+  fitPrintSheet(printRoot);
+}
+
+function fitPrintSheet(printRoot: HTMLElement) {
   const liveSheet = document.querySelector<HTMLElement>("#tab-sheet .proposal-sheet");
   const printSheet = printRoot.querySelector<HTMLElement>(".proposal-sheet");
   if (printSheet) {
@@ -807,11 +806,13 @@ export function preparePrintRoot(state: ProposalState): void {
   }
 }
 
-export function exportPdf(state: ProposalState): void {
+export async function exportPdf(state: ProposalState): Promise<void> {
   preparePrintRoot(state);
-  setTimeout(() => {
-    window.print();
-  }, 60);
+  const logos = document.querySelectorAll<HTMLImageElement>("#print-root img");
+  await Promise.all([document.fonts.ready, ...Array.from(logos, (logo) => logo.decode().catch(() => undefined))]);
+  const root = document.getElementById("print-root");
+  if (root) fitPrintSheet(root);
+  window.print();
 }
 
 export function buildNanoBananaPrompt(state: ProposalState): string {
