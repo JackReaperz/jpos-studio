@@ -1,6 +1,162 @@
 (function (global) {
   "use strict";
 
+  const PLAN_THEMES = {
+    signature: {
+      id: "signature",
+      name: "i-Medi Signature (Navy & Bronze)",
+      bannerBg: "#0B2239",
+      bannerText: "#F5E1C0",
+      featBg: "#0F2B46",
+      featText: "#FFFFFF",
+      headerBg: "#6E5536",
+      headerText: "#FFFFFF",
+      recHeaderBg: "#4E3A22",
+      secBg: "#F3E8D2",
+      secText: "#0B2239",
+      khairatBg: "#0B2239",
+      khairatText: "#FFFFFF",
+      rowTint: "#FBF8F1",
+      border: "#1E293B",
+      accent: "#7C6445",
+    },
+    evolusi: {
+      id: "evolusi",
+      name: "i-Medi Evolusi (Emerald & Gold)",
+      bannerBg: "#F8E39C",
+      bannerText: "#0B2239",
+      featBg: "#1F6F54",
+      featText: "#FFFFFF",
+      headerBg: "#2E8B6A",
+      headerText: "#FFFFFF",
+      recHeaderBg: "#165540",
+      secBg: "#FDECB2",
+      secText: "#0B2239",
+      khairatBg: "#F8E39C",
+      khairatText: "#0B2239",
+      rowTint: "#F3FBF7",
+      border: "#1E293B",
+      accent: "#1F6F54",
+    },
+    shield: {
+      id: "shield",
+      name: "i-Medi Shield (Icon Legacy Teal)",
+      bannerBg: "#073B42",
+      bannerText: "#FFFFFF",
+      featBg: "#0A4B54",
+      featText: "#FFFFFF",
+      headerBg: "#006D77",
+      headerText: "#FFFFFF",
+      recHeaderBg: "#053B42",
+      secBg: "#DDF2F4",
+      secText: "#072B30",
+      khairatBg: "#073B42",
+      khairatText: "#FFFFFF",
+      rowTint: "#F4FAFB",
+      border: "#1E293B",
+      accent: "#007C87",
+    },
+    chinta: {
+      id: "chinta",
+      name: "i-Great Chinta (Teal & Berry)",
+      bannerBg: "#007A7A",
+      bannerText: "#FFFFFF",
+      featBg: "#FDF6C3",
+      featText: "#111827",
+      headerBg: "#B83256",
+      headerText: "#FFFFFF",
+      recHeaderBg: "#8F2240",
+      secBg: "#007A7A",
+      secText: "#FFFFFF",
+      khairatBg: "#007A7A",
+      khairatText: "#FFFFFF",
+      rowTint: "#FFFDF5",
+      border: "#1E293B",
+      accent: "#B83256",
+    },
+    megaplus: {
+      id: "megaplus",
+      name: "i-Great Mega Plus (Navy, Red & Gold)",
+      bannerBg: "#132263",
+      bannerText: "#FFFFFF",
+      featBg: "#B41C1C",
+      featText: "#FFFFFF",
+      headerBg: "#D99B00",
+      headerText: "#111827",
+      recHeaderBg: "#B88100",
+      secBg: "#132263",
+      secText: "#FFFFFF",
+      khairatBg: "#132263",
+      khairatText: "#FFFFFF",
+      rowTint: "#FFFDF4",
+      border: "#1E293B",
+      accent: "#B41C1C",
+    },
+    nova: {
+      id: "nova",
+      name: "i-Great Nova (Ocean Blue & Orange)",
+      bannerBg: "#0277BD",
+      bannerText: "#FFFFFF",
+      featBg: "#FEF08A",
+      featText: "#111827",
+      headerBg: "#C2410C",
+      headerText: "#FFFFFF",
+      recHeaderBg: "#9A3412",
+      secBg: "#0277BD",
+      secText: "#FFFFFF",
+      khairatBg: "#0277BD",
+      khairatText: "#FFFFFF",
+      rowTint: "#F8FCFF",
+      border: "#1E293B",
+      accent: "#C2410C",
+    },
+    majestik: {
+      id: "majestik",
+      name: "i-Great Majestik (Royal Indigo & Gold)",
+      bannerBg: "#2E2A72",
+      bannerText: "#FFFFFF",
+      featBg: "#312E81",
+      featText: "#FFFFFF",
+      headerBg: "#B45309",
+      headerText: "#FFFFFF",
+      recHeaderBg: "#92400E",
+      secBg: "#FEF3C7",
+      secText: "#1E1B4B",
+      khairatBg: "#2E2A72",
+      khairatText: "#FFFFFF",
+      rowTint: "#F8FAFC",
+      border: "#1E293B",
+      accent: "#B45309",
+    },
+  };
+
+  const ADVISORY_PILLARS = [
+    { label: "Wealth Distribution Hibah", bg: "#DCFCE7", border: "#15803D" },
+    { label: "Business Insurance", bg: "#DBEAFE", border: "#1D4ED8" },
+    { label: "Savings & Investment", bg: "#FEF3C7", border: "#B45309" },
+    { label: "Retirement Planning", bg: "#E5E7EB", border: "#374151" },
+    { label: "Debt Cancellation", bg: "#FFEDD5", border: "#C2410C" },
+    { label: "Child Education", bg: "#E0E7FF", border: "#4338CA" },
+  ];
+
+  function resolvePlanTheme(state) {
+    const explicit = state && state.plan_theme;
+    if (explicit && explicit !== "auto" && PLAN_THEMES[explicit]) {
+      return PLAN_THEMES[explicit];
+    }
+    if (global.MposParser && typeof global.MposParser.detectPlanTheme === "function") {
+      const allRiders = [];
+      if (state && Array.isArray(state.options)) {
+        state.options.forEach((o) => {
+          if (o && Array.isArray(o.riders)) allRiders.push(...o.riders);
+        });
+      }
+      const detected = global.MposParser.detectPlanTheme(state && state.plan_name, allRiders);
+      if (PLAN_THEMES[detected]) return PLAN_THEMES[detected];
+    }
+    return PLAN_THEMES.shield;
+  }
+
   function sanitizeNoEmDash(val) {
     return String(val === null || val === undefined ? "" : val).replace(/\u2014/g, " - ");
   }
@@ -191,8 +347,10 @@
 
   function shouldMergeRowCells(row, options) {
     if (!options || options.length <= 1) return false;
-    const isKhairat = /khairat|compassionate|death\s*benefit/i.test(String(row.label || ""));
-    if (!isKhairat && !row.merge_same) return false;
+    const lbl = String(row.label || "");
+    const autoMergeEligible =
+      /khairat|compassionate|deductible|outpatient|early\s+enhancer|investment\s+booster/i.test(lbl);
+    if (!autoMergeEligible && !row.merge_same) return false;
     const vals = options.map((_, i) => String((row.values && row.values[i]) || "").trim());
     if (!vals[0] || isGapValue(vals[0])) return false;
     const norm0 = vals[0].toLowerCase().replace(/\s+/g, " ");
@@ -205,14 +363,15 @@
     const map = {
       "PLAN OVERVIEW": "RINGKASAN PELAN",
       "PROTECTION & BENEFITS": "PERLINDUNGAN & MANFAAT",
+      "BENEFIT & FEATURES": "MANFAAT & CIRI-CIRI",
       "MEDICAL & HOSPITALIZATION": "PERUBATAN & HOSPITAL",
-      "PROJECTED CASH VALUE @ 5% P.A. (NON-GUARANTEED)": "NILAI TUNAI DIJANGKA @ 5% SETAHUN (TIDAK DIJAMIN)"
+      "PROJECTED CASH VALUE @ 5% P.A. (NON-GUARANTEED)": "NILAI TUNAI DIJANGKA @ 5% SETAHUN (TIDAK DIJAMIN)",
     };
     return map[s.toUpperCase()] || s;
   }
 
   function getResolvedMatrixRows(state, options) {
-    if (Array.isArray(state.matrix_rows) && state.matrix_rows.length > 0) {
+    if (Array.isArray(state.matrix_rows)) {
       return state.matrix_rows;
     }
     if (global.MposParser && typeof global.MposParser.buildComparisonMatrix === "function") {
@@ -220,7 +379,9 @@
         options,
         state.product_line,
         state.coverage_term,
-        state.show_cash_value
+        state.show_cash_value,
+        null,
+        state.plan_name
       );
     }
     return [
@@ -234,25 +395,24 @@
 
   function buildSummarySheetHtml(state) {
     const terms = getTerminology(state.product_line);
+    const theme = resolvePlanTheme(state);
     const lang = String(state.doc_lang || "en").toLowerCase() === "bm" ? "bm" : "en";
     const isBm = lang === "bm";
     const isLandscape = state.orientation === "landscape";
     const options = Array.isArray(state.options) ? state.options.slice(0, 5) : [];
     const matrixRows = getResolvedMatrixRows(state, options);
     const customFields = (state.custom_fields || []).filter((f) => f && (f.label || f.value));
-    const maxSum = Math.max(1, ...options.map((o) => Number(o.sum_covered_myr) || 0));
 
     const isSmoker = /yes|smoker|ya|perokok|true/i.test(String(state.smoker || "No"));
     const profileBits = [
-      state.age ? `ANB ${esc(state.age)}` : "",
+      state.age ? `ANB: ${esc(state.age)} ${isBm ? "Tahun" : "Yrs"}` : "",
       state.gender ? esc(state.gender) : "",
       isSmoker ? (isBm ? "Perokok" : "Smoker") : (isBm ? "Bukan Perokok" : "Non-Smoker"),
       state.occupation_class ? esc(state.occupation_class) : "",
     ].filter(Boolean);
 
-    const termBits = [
+    const metaBits = [
       state.payment_term ? `${isBm ? "Bayaran" : "Pay Mode"}: ${esc(state.payment_term)}` : "",
-      state.coverage_term ? `${isBm ? "Tempoh" : "Term"}: ${esc(state.coverage_term)}` : "",
       state.illustration_date ? `${isBm ? "Tarikh" : "Date"}: ${esc(state.illustration_date)}` : "",
     ].filter(Boolean);
 
@@ -270,7 +430,6 @@
       })
       .join("");
 
-    // Group rows by section preserving order
     let lastSection = null;
     const totalCols = 1 + Math.max(1, options.length);
     const tbodyRows = [];
@@ -283,10 +442,11 @@
           `<tr class="sec-divider-row"><td colspan="${totalCols}">${esc(sec)}</td></tr>`
         );
       }
+      const isKhairat = /khairat|compassionate/i.test(String(row.label || ""));
       if (shouldMergeRowCells(row, options)) {
         const firstVal = Array.isArray(row.values) ? row.values[0] : "";
         tbodyRows.push(
-          `<tr><td class="feat-col">${esc(row.label || (isBm ? "Manfaat" : "Benefit"))}</td><td colspan="${options.length}" class="merged-cell">${formatMatrixCell(firstVal, lang)}</td></tr>`
+          `<tr class="${isKhairat ? "khairat-row" : ""}"><td class="feat-col">${esc(row.label || (isBm ? "Manfaat" : "Benefit"))}</td><td colspan="${options.length}" class="merged-cell">${formatMatrixCell(firstVal, lang)}</td></tr>`
         );
         return;
       }
@@ -299,7 +459,7 @@
         .join("");
 
       tbodyRows.push(
-        `<tr><td class="feat-col">${esc(row.label || (isBm ? "Manfaat" : "Benefit"))}</td>${cellsHtml}</tr>`
+        `<tr class="${isKhairat ? "khairat-row" : ""}"><td class="feat-col">${esc(row.label || (isBm ? "Manfaat" : "Benefit"))}</td>${cellsHtml}</tr>`
       );
     });
 
@@ -320,6 +480,14 @@
       ? `<div class="sheet-takeaway-strip"><strong>${isBm ? `Pandangan ${esc(advisorName)}` : `${esc(advisorName)}'s Takeaway`}:</strong> ${esc(state.advisor_note)}</div>`
       : "";
 
+    const pillarsHtml =
+      state.show_pillars !== false
+        ? `<div class="sheet-pillars-strip">${ADVISORY_PILLARS.map(
+            (p) =>
+              `<div class="pillar-pill" style="background:${p.bg};border-color:${p.border};">${esc(p.label)}</div>`
+          ).join("")}</div>`
+        : "";
+
     const assets = global.JposBrandAssets || {};
     const showBrand = state.show_branding !== false;
     const geSrc = state.custom_ge_logo || assets.greatEasternPng || "";
@@ -339,35 +507,54 @@
           </div>`
         : "";
 
-    const emptyMatrixPlaceholder = options.length === 0
-      ? `<tr><td colspan="2" style="padding:18px;text-align:center;color:#52737D;">${isBm ? "Muat naik PDF MPOS atau tambah pilihan pelan untuk memulakan perbandingan." : "Drop MPOS PDFs or add an option column to begin comparison."}</td></tr>`
-      : "";
+    const emptyMatrixPlaceholder =
+      options.length === 0
+        ? `<tr><td colspan="2" style="padding:18px;text-align:center;color:#334155;">${isBm ? "Muat naik PDF MPOS atau tambah pilihan pelan untuk memulakan perbandingan." : "Drop MPOS PDFs or add an option column to begin comparison."}</td></tr>`
+        : matrixRows.length === 0
+          ? `<tr><td colspan="${totalCols}" style="padding:16px;text-align:center;color:#334155;">${isBm ? "Tiada baris manfaat dipilih. Tambah baris di Langkah 4." : "No matrix rows added yet. Add a row in Step 4."}</td></tr>`
+          : "";
+
+    const themeVars = [
+      `--th-banner-bg:${theme.bannerBg}`,
+      `--th-banner-text:${theme.bannerText}`,
+      `--th-feat-bg:${theme.featBg}`,
+      `--th-feat-text:${theme.featText}`,
+      `--th-header-bg:${theme.headerBg}`,
+      `--th-header-text:${theme.headerText}`,
+      `--th-rec-header-bg:${theme.recHeaderBg}`,
+      `--th-sec-bg:${theme.secBg}`,
+      `--th-sec-text:${theme.secText}`,
+      `--th-khairat-bg:${theme.khairatBg}`,
+      `--th-khairat-text:${theme.khairatText}`,
+      `--th-row-tint:${theme.rowTint}`,
+      `--th-border:${theme.border}`,
+      `--th-accent:${theme.accent}`,
+    ].join(";");
+
+    const planHeadline = `${state.plan_name || (isBm ? "Perlindungan Peribadi" : "Personal Protection")} - ${isBm ? "PERBANDINGAN PELAN" : "SIDE-BY-SIDE COMPARISON"}`;
 
     return `
-      <div class="proposal-sheet ${isLandscape ? "is-landscape" : "is-portrait"} cols-${Math.max(1, options.length)}">
+      <div class="proposal-sheet theme-${esc(theme.id)} ${isLandscape ? "is-landscape" : "is-portrait"} cols-${Math.max(1, options.length)}" style="${themeVars}">
         <div class="sheet-top">
           ${brandStripHtml}
-          <header class="sheet-header">
-            <div>
-              <div class="sheet-eyebrow">ICON LEGACY  |  ${esc(terms.operator.toUpperCase())}</div>
-              <h1 class="sheet-h1">${esc(state.plan_name || (isBm ? "Perlindungan Peribadi" : "Personal Protection"))} | ${isBm ? "Perbandingan Pelan" : "Side-by-Side Comparison"}</h1>
-              <div class="sheet-client-line">${termBits.join("  |  ")}</div>
+          <div class="sheet-client-bar">
+            <div class="scb-left">
+              <span class="scb-name">${esc(state.client_name || (isBm ? "Prospek" : "Client"))}</span>
+              ${profileBits.length ? `<span class="scb-sep">|</span><span class="scb-meta">${profileBits.join("  |  ")}</span>` : ""}
             </div>
-            <div class="sheet-brand-right">
-              <div class="sheet-client-card">
-                <div class="sheet-client-card-kicker">${isBm ? "DISEDIAKAN UNTUK" : "PREPARED FOR"}</div>
-                <div class="sheet-client-card-name">${esc(state.client_name || (isBm ? "Prospek" : "Client"))}</div>
-                <div class="sheet-client-card-meta">${profileBits.join("  |  ") || "-"}</div>
-              </div>
-            </div>
-          </header>
+            <div class="scb-right">${metaBits.join("  |  ")}</div>
+          </div>
+          <div class="sheet-plan-banner">
+            <div class="spb-title">${esc(planHeadline.toUpperCase())}</div>
+            <div class="spb-sub">ICON LEGACY  |  ${esc(terms.operator.toUpperCase())}</div>
+          </div>
 
           <table class="matrix-table">
             <thead>
               <tr>
                 <th class="feat-th">
-                  <div class="feat-th-lbl">${isBm ? "Perlindungan &amp; Manfaat" : "Protection &amp; Benefits"}</div>
-                  <div class="feat-th-sub">${isBm ? `Perbandingan ${esc(terms.costBm)}` : `${esc(terms.costEn)} Comparison`}</div>
+                  <div class="feat-th-lbl">${isBm ? esc(terms.costBm) : esc(terms.costEn)}</div>
+                  <div class="feat-th-sub">${isBm ? "Perlindungan &amp; Manfaat" : "Protection &amp; Benefits"}</div>
                 </th>
                 ${thOptionsHtml}
               </tr>
@@ -382,27 +569,31 @@
           ${takeawayHtml}
         </div>
 
-        <footer class="sheet-footer">
-          ${esc((isBm ? terms.disclaimerBm : terms.disclaimerEn).replace(/^(Prepared by|Disediakan oleh) Jay\b/, `$1 ${advisorName}`))}
-        </footer>
+        <div class="sheet-bottom">
+          ${pillarsHtml}
+          <footer class="sheet-footer">
+            ${esc((isBm ? terms.disclaimerBm : terms.disclaimerEn).replace(/^(Prepared by|Disediakan oleh) Jay\b/, `$1 ${advisorName}`))}
+          </footer>
+        </div>
       </div>`;
   }
 
   function autoFitSheet(sheetEl) {
-    if (!sheetEl) return;
+    if (!sheetEl || sheetEl.clientHeight === 0) return false;
     let scale = 1.0;
     let padScale = 1.0;
     sheetEl.style.setProperty("--fit-scale", "1");
     sheetEl.style.setProperty("--fit-pad", "1");
 
-    for (let step = 0; step < 18; step++) {
+    for (let step = 0; step < 20; step++) {
       const overflow = sheetEl.scrollHeight - sheetEl.clientHeight;
       if (overflow <= 2) break;
-      scale = Math.max(0.68, Math.round((scale - 0.024) * 1000) / 1000);
-      padScale = Math.max(0.58, Math.round((padScale - 0.03) * 1000) / 1000);
+      scale = Math.max(0.64, Math.round((scale - 0.024) * 1000) / 1000);
+      padScale = Math.max(0.54, Math.round((padScale - 0.03) * 1000) / 1000);
       sheetEl.style.setProperty("--fit-scale", String(scale));
       sheetEl.style.setProperty("--fit-pad", String(padScale));
     }
+    return true;
   }
 
   function preparePrintRoot(state) {
@@ -420,12 +611,23 @@
     const liveSheet = document.querySelector("#tab-sheet .proposal-sheet");
     const printSheet = printRoot.querySelector(".proposal-sheet");
     if (printSheet) {
-      if (liveSheet) {
+      if (liveSheet && liveSheet.clientHeight > 0) {
         autoFitSheet(liveSheet);
         printSheet.style.setProperty("--fit-scale", liveSheet.style.getPropertyValue("--fit-scale") || "1");
         printSheet.style.setProperty("--fit-pad", liveSheet.style.getPropertyValue("--fit-pad") || "1");
       } else {
-        autoFitSheet(printSheet);
+        // Measure on an offscreen visible clone if the 1-Page Matrix tab is currently hidden
+        const probe = document.createElement("div");
+        probe.style.cssText = "position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none;";
+        probe.innerHTML = printRoot.innerHTML;
+        document.body.appendChild(probe);
+        const probeSheet = probe.querySelector(".proposal-sheet");
+        if (probeSheet) {
+          autoFitSheet(probeSheet);
+          printSheet.style.setProperty("--fit-scale", probeSheet.style.getPropertyValue("--fit-scale") || "1");
+          printSheet.style.setProperty("--fit-pad", probeSheet.style.getPropertyValue("--fit-pad") || "1");
+        }
+        probe.remove();
       }
     }
   }
@@ -735,6 +937,9 @@
   }
 
   global.ProposalRenderer = {
+    PLAN_THEMES,
+    ADVISORY_PILLARS,
+    resolvePlanTheme,
     getTerminology,
     checkCompliance,
     buildSummarySheetHtml,

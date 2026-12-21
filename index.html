@@ -147,22 +147,33 @@
               <label for="f-date">Illustration Date</label>
               <input type="date" id="f-date" />
             </div>
-            <div class="field">
-              <label for="f-slot-en">Meeting Slot (EN)</label>
-              <input type="text" id="f-slot-en" />
-            </div>
-            <div class="field">
-              <label for="f-slot-bm">Meeting Slot (BM)</label>
-              <input type="text" id="f-slot-bm" />
+            <div class="field full">
+              <label for="f-plan-theme">Plan Color Theme (Auto-Matched to Plan)</label>
+              <select id="f-plan-theme">
+                <option value="auto">Auto-Detect from Plan Name</option>
+                <option value="signature">i-Medi Signature (Navy &amp; Bronze)</option>
+                <option value="evolusi">i-Medi Evolusi (Emerald &amp; Gold)</option>
+                <option value="shield">i-Medi Shield (Icon Legacy Teal)</option>
+                <option value="chinta">i-Great Chinta (Teal &amp; Berry)</option>
+                <option value="megaplus">i-Great Mega Plus (Navy, Red &amp; Gold)</option>
+                <option value="nova">i-Great Nova (Ocean Blue &amp; Orange)</option>
+                <option value="majestik">i-Great Majestik (Royal Indigo &amp; Gold)</option>
+              </select>
             </div>
           </div>
 
           <div style="margin-top:12px; padding-top:12px; border-top:1px dashed var(--hairline);">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
-              <label style="font-size:12px; font-weight:600; color:var(--text-2); display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
-                <input type="checkbox" id="f-show-branding" checked />
-                Show Print Logos &amp; Agency Letterhead (PDF + Word)
-              </label>
+              <div style="display:flex; flex-direction:column; gap:5px;">
+                <label style="font-size:12px; font-weight:600; color:var(--text-2); display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+                  <input type="checkbox" id="f-show-branding" checked />
+                  Show Print Logos &amp; Agency Letterhead (PDF + Word)
+                </label>
+                <label style="font-size:12px; font-weight:600; color:var(--text-2); display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+                  <input type="checkbox" id="f-show-pillars" checked />
+                  Show 6-Pillar Advisory Footer Strip
+                </label>
+              </div>
               <div style="display:flex; gap:6px;">
                 <label class="btn btn-sm" style="cursor:pointer;">Swap GE Logo<input type="file" id="f-swap-ge-logo" accept="image/png,image/jpeg" class="hidden" /></label>
                 <label class="btn btn-sm" style="cursor:pointer;">Swap IL Logo<input type="file" id="f-swap-il-logo" accept="image/png,image/jpeg" class="hidden" /></label>
@@ -289,7 +300,11 @@
             <button type="button" class="tab-btn" data-tab="poster">Nano Banana Poster</button>
             <button type="button" class="tab-btn" data-tab="pitch">WhatsApp Pitches (EN + BM)</button>
           </div>
-          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div class="preview-bar-right">
+            <div class="segmented" id="zoom-mode-seg" aria-label="Preview zoom mode">
+              <button type="button" class="seg-btn active" data-zoom-mode="width">Fit Width</button>
+              <button type="button" class="seg-btn" data-zoom-mode="page">Fit Page</button>
+            </div>
             <span id="compliance-badge" class="comp-badge comp-PASS">Compliance: PASS</span>
           </div>
         </div>
@@ -331,6 +346,16 @@
           </div>
 
           <div id="tab-pitch" class="hidden">
+            <div class="wa-slot-bar">
+              <div class="field">
+                <label for="f-slot-en">Meeting Slot (EN) - Used in Closing Line</label>
+                <input type="text" id="f-slot-en" placeholder="e.g. our chat tomorrow at 3pm" />
+              </div>
+              <div class="field">
+                <label for="f-slot-bm">Meeting Slot (BM) - Digunakan dalam Penutup</label>
+                <input type="text" id="f-slot-bm" placeholder="cth. sesi kita esok jam 3 petang" />
+              </div>
+            </div>
             <div class="bento-2">
               <div class="pitch-box">
                 <div class="sec-head" style="margin-bottom:4px;">
@@ -383,6 +408,7 @@
         occupation_class: "Class 1",
         product_line: "takaful",
         plan_name: "i-Great Evo",
+        plan_theme: "auto",
         plan_type_label: "Term Takaful PIA",
         payment_term: "Regular Monthly",
         coverage_term: "At Age 80 (Auto-Extend to 100)",
@@ -394,6 +420,7 @@
         campaign_banner: "",
         campaign_banner_bm: "",
         show_branding: true,
+        show_pillars: true,
         agency_phone: "03-41419960 / 9961",
         agency_address: "L08-10, Wangsa 118, Jalan Wangsa Delima, Wangsa Maju, 53300 Kuala Lumpur",
         show_cash_value: true,
@@ -463,12 +490,13 @@
           { section: "Protection & Benefits", label: "Khairat Kematian / Death Benefit", values: ["RM2,000", "RM2,000", "RM2,000"] },
           { section: "Projected Cash Value @ 5% p.a. (Non-Guaranteed)", label: "Year 10 Cash Value", values: ["RM23,804", "RM33,333", "RM47,624"] },
           { section: "Projected Cash Value @ 5% p.a. (Non-Guaranteed)", label: "Year 20 Cash Value", values: ["RM56,753", "RM79,479", "RM113,561"] },
-          { section: "Projected Cash Value @ 5% p.a. (Non-Guaranteed)", label: "Year 30 Cash Value", values: ["RM95,352", "RM129,361", "RM184,861"] }
+          { section: "Projected Cash Value @ 5% p.a. (Non-Guaranteed)", label: "Year 30 Cash Value", values: ["RM92,352", "RM129,361", "RM184,861"] }
         ]
       };
 
       let state = structuredClone(SAMPLE_STATE);
       let activeTab = "sheet";
+      let previewZoomMode = "width";
 
       const el = (id) => document.getElementById(id);
 
@@ -483,6 +511,7 @@
       function syncInputsFromState() {
         el("f-product-line").value = state.product_line || "takaful";
         el("f-plan-name").value = state.plan_name || "";
+        el("f-plan-theme").value = state.plan_theme || "auto";
         el("f-client-name").value = state.client_name || "";
         el("f-age").value = state.age || "";
         el("f-gender").value = state.gender || "";
@@ -497,6 +526,7 @@
         el("f-campaign-en").value = state.campaign_banner || "";
         el("f-campaign-bm").value = state.campaign_banner_bm || "";
         el("f-show-branding").checked = state.show_branding !== false;
+        el("f-show-pillars").checked = state.show_pillars !== false;
         el("f-advisor-name").value = state.advisor_name || localStorage.getItem("jpos_advisor_name") || "Jay";
         el("f-agency-phone").value = state.agency_phone || localStorage.getItem("jpos_agency_phone") || (window.JposBrandAssets && window.JposBrandAssets.defaultAgencyPhone) || "03-41419960 / 9961";
         el("f-agency-address").value = state.agency_address || localStorage.getItem("jpos_agency_address") || (window.JposBrandAssets && window.JposBrandAssets.defaultAgencyAddress) || "";
@@ -607,22 +637,22 @@
         const vp = el("tab-sheet-wrap");
         const box = el("tab-sheet");
         const sheet = box.querySelector(".proposal-sheet");
-        if (!vp || !sheet) return;
+        if (!vp || !sheet || vp.clientWidth === 0) return;
+        sheet.style.transform = "";
         window.ProposalRenderer.autoFitSheet(sheet);
-        const availW = Math.max(320, vp.clientWidth - 36);
+        const availW = Math.max(300, vp.clientWidth - 44);
+        const availH = Math.max(380, vp.clientHeight - 32);
         const rawW = state.orientation === "landscape" ? 1123 : 794;
         const rawH = state.orientation === "landscape" ? 794 : 1123;
-        const isDesktop = window.innerWidth > 1080;
-        const availH = isDesktop
-          ? Math.max(400, window.innerHeight - (document.body.classList.contains("wide-preview") ? 170 : 190))
-          : rawH;
         const scaleW = availW / rawW;
         const scaleH = availH / rawH;
-        const zoom = Math.min(1, Math.round(Math.min(scaleW, scaleH) * 1000) / 1000);
-        box.style.transform = `scale(${zoom})`;
-        box.style.height = `${Math.round(rawH * zoom)}px`;
+        const rawZoom = previewZoomMode === "page" ? Math.min(scaleW, scaleH) : scaleW;
+        const zoom = Math.min(1.06, Math.max(0.32, Math.round(rawZoom * 1000) / 1000));
+        box.style.transform = "";
         box.style.width = `${Math.round(rawW * zoom)}px`;
-        box.style.transformOrigin = "top left";
+        box.style.height = `${Math.round(rawH * zoom)}px`;
+        sheet.style.transformOrigin = "top left";
+        sheet.style.transform = `scale(${zoom})`;
       }
 
       function renderPreview() {
@@ -642,12 +672,15 @@
         el("pitch-en-pre").textContent = pitches.en;
         el("pitch-bm-pre").textContent = pitches.bm;
 
-        const sheetText = el("tab-sheet").innerText || "";
+        const sheetText = el("tab-sheet").textContent || "";
         const compAll = window.ProposalRenderer.checkCompliance(`${pitches.en}\n${pitches.bm}\n${sheetText}`, state.product_line);
         const badge = el("compliance-badge");
         badge.className = `comp-badge comp-${compAll.status}`;
         badge.textContent = `Compliance: ${compAll.status}`;
-        el("compliance-findings").innerHTML = compAll.findings.slice(0, 4).map((f) => `[${f.severity.toUpperCase()}] ${f.message}`).join("<br />");
+        el("compliance-findings").innerHTML = compAll.findings
+          .slice(0, 4)
+          .map((f) => `[${f.severity.toUpperCase()}] ${escHtml(f.message)}${f.match ? ` ("${escHtml(f.match)}")` : ""}`)
+          .join("<br />");
       }
 
       function escAttr(v) {
@@ -678,6 +711,7 @@
           merged.orientation = state.orientation || "portrait";
           merged.doc_lang = state.doc_lang || "en";
           merged.show_branding = state.show_branding !== false;
+          merged.show_pillars = state.show_pillars !== false;
           merged.advisor_name = state.advisor_name || localStorage.getItem("jpos_advisor_name") || "Jay";
           merged.agency_phone = state.agency_phone;
           merged.agency_address = state.agency_address;
@@ -696,7 +730,10 @@
       dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("drag-over"); });
       dz.addEventListener("dragleave", () => dz.classList.remove("drag-over"));
       dz.addEventListener("drop", (e) => { e.preventDefault(); dz.classList.remove("drag-over"); handleFiles(e.dataTransfer.files); });
-      el("pdf-input").addEventListener("change", (e) => handleFiles(e.target.files));
+      el("pdf-input").addEventListener("change", async (e) => {
+        await handleFiles(e.target.files);
+        e.target.value = "";
+      });
       el("btn-clear-pdfs").addEventListener("click", () => {
         el("pdf-input").value = "";
         el("file-chips").innerHTML = "";
@@ -708,6 +745,7 @@
       const fieldMap = [
         ["f-product-line", "product_line"],
         ["f-plan-name", "plan_name"],
+        ["f-plan-theme", "plan_theme"],
         ["f-client-name", "client_name"],
         ["f-age", "age"],
         ["f-gender", "gender"],
@@ -737,6 +775,10 @@
 
       el("f-show-branding").addEventListener("change", () => {
         state.show_branding = el("f-show-branding").checked;
+        renderPreview();
+      });
+      el("f-show-pillars").addEventListener("change", () => {
+        state.show_pillars = el("f-show-pillars").checked;
         renderPreview();
       });
 
@@ -997,7 +1039,14 @@
       el("btn-rebuild-matrix").addEventListener("click", () => {
         if (window.MposParser && typeof window.MposParser.buildComparisonMatrix === "function") {
           const yrs = parseYearList(state.cash_value_years || "10, 20, 30");
-          state.matrix_rows = window.MposParser.buildComparisonMatrix(state.options, state.product_line, state.coverage_term, state.show_cash_value, yrs);
+          state.matrix_rows = window.MposParser.buildComparisonMatrix(
+            state.options,
+            state.product_line,
+            state.coverage_term,
+            state.show_cash_value,
+            yrs,
+            state.plan_name
+          );
           renderMatrixEditor();
           renderPreview();
         }
@@ -1052,12 +1101,23 @@
         btn.addEventListener("click", () => setViewMode(btn.dataset.viewMode));
       });
 
+      document.querySelectorAll("[data-zoom-mode]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          previewZoomMode = btn.dataset.zoomMode === "page" ? "page" : "width";
+          document.querySelectorAll("[data-zoom-mode]").forEach((b) => {
+            b.classList.toggle("active", b.dataset.zoomMode === previewZoomMode);
+          });
+          if (activeTab === "sheet") scaleSheetToViewport();
+        });
+      });
+
       function buildBlankState() {
         return {
           product_line: state.product_line || "takaful",
           orientation: state.orientation || "portrait",
           doc_lang: state.doc_lang || "en",
           plan_name: "",
+          plan_theme: "auto",
           client_name: "",
           age: "",
           gender: "",
@@ -1072,6 +1132,7 @@
           campaign_banner: "",
           campaign_banner_bm: "",
           show_branding: true,
+          show_pillars: true,
           advisor_name: state.advisor_name || localStorage.getItem("jpos_advisor_name") || "Jay",
           agency_phone: state.agency_phone || localStorage.getItem("jpos_agency_phone") || (window.JposBrandAssets && window.JposBrandAssets.defaultAgencyPhone) || "03-41419960 / 9961",
           agency_address: state.agency_address || localStorage.getItem("jpos_agency_address") || (window.JposBrandAssets && window.JposBrandAssets.defaultAgencyAddress) || "L08-10, Wangsa 118, Jalan Wangsa Delima, Wangsa Maju, 53300 Kuala Lumpur",
@@ -1126,33 +1187,57 @@
         el("decode-status").textContent = "Loaded Miss Pei 3-option i-Great Evo matrix sample.";
         syncInputsFromState();
       });
+      async function copyTextSafe(text, btn, defaultLabel) {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            throw new Error("fallback");
+          }
+        } catch (_err) {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.cssText = "position:fixed;left:-9999px;top:0;";
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand("copy"); } catch (_e2) {}
+          ta.remove();
+        }
+        btn.textContent = "Copied!";
+        setTimeout(() => (btn.textContent = defaultLabel), 1600);
+      }
+
       el("btn-save-draft").addEventListener("click", () => {
-        localStorage.setItem("jpos_v2_draft", JSON.stringify(state));
-        el("decode-status").textContent = "Draft saved locally.";
+        try {
+          localStorage.setItem("jpos_v2_draft", JSON.stringify(state));
+          el("decode-status").textContent = "Draft saved locally.";
+        } catch (err) {
+          el("decode-status").textContent = `Could not save draft: ${err.message || err}`;
+        }
       });
       el("btn-load-draft").addEventListener("click", () => {
-        const raw = localStorage.getItem("jpos_v2_draft");
-        if (raw) {
+        try {
+          const raw = localStorage.getItem("jpos_v2_draft");
+          if (!raw) {
+            el("decode-status").textContent = "No saved draft found.";
+            return;
+          }
           state = JSON.parse(raw);
           el("decode-status").textContent = "Draft loaded.";
           syncInputsFromState();
+        } catch (err) {
+          el("decode-status").textContent = `Saved draft is corrupted: ${err.message || err}`;
         }
       });
 
-      el("btn-copy-nb-prompt").addEventListener("click", async () => {
-        await navigator.clipboard.writeText(el("nb-prompt-textarea").value);
-        el("btn-copy-nb-prompt").textContent = "Copied!";
-        setTimeout(() => (el("btn-copy-nb-prompt").textContent = "Copy Prompt"), 1600);
+      el("btn-copy-nb-prompt").addEventListener("click", () => {
+        copyTextSafe(el("nb-prompt-textarea").value, el("btn-copy-nb-prompt"), "Copy Prompt");
       });
-      el("btn-copy-en").addEventListener("click", async () => {
-        await navigator.clipboard.writeText(el("pitch-en-pre").textContent);
-        el("btn-copy-en").textContent = "Copied!";
-        setTimeout(() => (el("btn-copy-en").textContent = "Copy EN"), 1600);
+      el("btn-copy-en").addEventListener("click", () => {
+        copyTextSafe(el("pitch-en-pre").textContent, el("btn-copy-en"), "Copy EN");
       });
-      el("btn-copy-bm").addEventListener("click", async () => {
-        await navigator.clipboard.writeText(el("pitch-bm-pre").textContent);
-        el("btn-copy-bm").textContent = "Copied!";
-        setTimeout(() => (el("btn-copy-bm").textContent = "Copy BM"), 1600);
+      el("btn-copy-bm").addEventListener("click", () => {
+        copyTextSafe(el("pitch-bm-pre").textContent, el("btn-copy-bm"), "Copy BM");
       });
 
       window.addEventListener("resize", () => { if (activeTab === "sheet") scaleSheetToViewport(); });
@@ -1179,15 +1264,12 @@
       const qLang = params.get("lang");
       if (qLang === "bm" || qLang === "en") state.doc_lang = qLang;
 
-      syncInputsFromState();
-      setDocLang(state.doc_lang || "en");
-
       const qMode = params.get("mode");
       if (qMode === "wide" || params.get("wide") === "1") {
-        setViewMode("wide");
-      } else {
-        setViewMode("split");
+        document.body.classList.add("wide-preview");
+        document.querySelectorAll("[data-view-mode]").forEach((b) => b.classList.toggle("active", b.dataset.viewMode === "wide"));
       }
+      syncInputsFromState();
       if (params.get("scroll") === "options") {
         window.scrollTo(0, Math.max(0, el("options-list").offsetTop - 90));
       }

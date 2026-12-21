@@ -34,20 +34,107 @@
       .replace(/'/g, "&apos;");
   }
 
-  function dataUrlToUint8Array(dataUrl) {
+  function parseDataUrlImage(dataUrl) {
     if (!dataUrl || typeof dataUrl !== "string") return null;
     const parts = dataUrl.split(",");
     if (parts.length < 2) return null;
+    const header = parts[0].toLowerCase();
     try {
       const bin = atob(parts[1]);
-      const out = new Uint8Array(bin.length);
+      const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) {
-        out[i] = bin.charCodeAt(i);
+        bytes[i] = bin.charCodeAt(i);
       }
-      return out;
+      const isJpeg =
+        header.includes("image/jpeg") ||
+        header.includes("image/jpg") ||
+        (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xd8);
+      const dims = readImageDimensions(bytes, isJpeg);
+      return {
+        bytes,
+        ext: isJpeg ? "jpg" : "png",
+        width: dims ? dims.width : null,
+        height: dims ? dims.height : null,
+      };
     } catch (_err) {
       return null;
     }
+  }
+
+  function readImageDimensions(bytes, isJpeg) {
+    if (!bytes || bytes.length < 24) return null;
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (!isJpeg) {
+      // PNG signature + IHDR width/height at bytes 16..23
+      if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+        const w = dv.getUint32(16, false);
+        const h = dv.getUint32(20, false);
+        if (w > 0 && h > 0) return { width: w, height: h };
+      }
+      return null;
+    }
+    // JPEG SOF0/SOF1/SOF2 marker scan
+    let i = 2;
+    while (i + 9 < bytes.length) {
+      if (bytes[i] !== 0xff) { i++; continue; }
+      const marker = bytes[i + 1];
+      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+        const h = dv.getUint16(i + 5, false);
+        const w = dv.getUint16(i + 7, false);
+        if (w > 0 && h > 0) return { width: w, height: h };
+        return null;
+      }
+      if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7)) {
+        i += 2;
+      } else {
+        const segLen = dv.getUint16(i + 2, false);
+        if (segLen < 2) break;
+        i += 2 + segLen;
+      }
+    }
+    return null;
+  }
+
+  function hexClean(color, fallback) {
+    return String(color || fallback || "1E293B").replace(/^#/, "").toUpperCase();
+  }
+
+  function resolveTheme(state) {
+    if (global.ProposalRenderer && typeof global.ProposalRenderer.resolvePlanTheme === "function") {
+      const t = global.ProposalRenderer.resolvePlanTheme(state);
+      return {
+        bannerBg: hexClean(t.bannerBg, "073B42"),
+        bannerText: hexClean(t.bannerText, "FFFFFF"),
+        featBg: hexClean(t.featBg, "0A4B54"),
+        featText: hexClean(t.featText, "FFFFFF"),
+        headerBg: hexClean(t.headerBg, "006D77"),
+        headerText: hexClean(t.headerText, "FFFFFF"),
+        recHeaderBg: hexClean(t.recHeaderBg, "053B42"),
+        secBg: hexClean(t.secBg, "DDF2F4"),
+        secText: hexClean(t.secText, "072B30"),
+        khairatBg: hexClean(t.khairatBg, "073B42"),
+        khairatText: hexClean(t.khairatText, "FFFFFF"),
+        rowTint: hexClean(t.rowTint, "F4FAFB"),
+        border: hexClean(t.border, "1E293B"),
+        accent: hexClean(t.accent, "007C87"),
+      };
+    }
+    return {
+      bannerBg: "073B42",
+      bannerText: "FFFFFF",
+      featBg: "0A4B54",
+      featText: "FFFFFF",
+      headerBg: "006D77",
+      headerText: "FFFFFF",
+      recHeaderBg: "053B42",
+      secBg: "DDF2F4",
+      secText: "072B30",
+      khairatBg: "073B42",
+      khairatText: "FFFFFF",
+      rowTint: "F4FAFB",
+      border: "1E293B",
+      accent: "007C87",
+    };
   }
 
   function fmtRm(amount) {
@@ -164,13 +251,14 @@
     const map = {
       "PLAN OVERVIEW": "RINGKASAN PELAN",
       "PROTECTION & BENEFITS": "PERLINDUNGAN & MANFAAT",
+      "BENEFIT & FEATURES": "MANFAAT & CIRI-CIRI",
       "MEDICAL & HOSPITALIZATION": "PERUBATAN & HOSPITAL",
       "PROJECTED CASH VALUE @ 5% P.A. (NON-GUARANTEED)": "NILAI TUNAI DIJANGKA @ 5% SETAHUN (TIDAK DIJAMIN)",
     };
     return map[String(sec || "").trim().toUpperCase()] || sec;
   }
 
-  function buildUnifiedMatrixTable(options, matrixRows, terms, contentWidth, density, lang) {
+  function buildUnifiedMatrixTable(options, matrixRows, terms, theme, contentWidth, density, lang) {
     const isBm = String(lang || "en").toLowerCase() === "bm";
     const n = Math.max(1, options.length);
     const featW = Math.round(contentWidth * (n >= 4 ? 0.25 : 0.28));
@@ -181,34 +269,37 @@
 
     const featHdrCell = cell(
       [
-        para(pRun(isBm ? "Perlindungan & Manfaat" : "Protection & Benefits", { sz: density.hdrSz, bold: true, color: "FFFFFF" }), { after: 15 }),
-        para(pRun(isBm ? `Perbandingan ${terms.costBm}` : `${terms.cost} Comparison`, { sz: density.microSz, color: "B8E4E8" }), { after: 0 }),
+        para(pRun(isBm ? terms.costBm : terms.cost, { sz: density.hdrSz, bold: true, color: theme.featText }), { after: 15 }),
+        para(pRun(isBm ? "Perlindungan & Manfaat" : "Protection & Benefits", { sz: density.microSz, color: theme.featText }), { after: 0 }),
       ].join(""),
-      { width: colWidths[0], fill: "073B42", borderColor: "073B42", padTB: density.hdrPad, padLR: density.padLR }
+      { width: colWidths[0], fill: theme.featBg, borderColor: theme.border, borderSize: 6, padTB: density.hdrPad, padLR: density.padLR }
     );
 
     const optHdrCells = options.map((opt, idx) => {
       const isRec = Boolean(opt.recommended);
       const lbl = cleanText(opt.label || `${isBm ? "Pilihan" : "Option"} ${idx + 1}`);
+      const hdrFill = isRec ? theme.recHeaderBg : theme.headerBg;
+      const hdrColor = theme.headerText;
       const badgeLine = isRec
-        ? para(pRun(isBm ? "CADANGAN TERBAIK" : "RECOMMENDED", { sz: density.microSz - 1, bold: true, color: "D9820B" }), { align: "center", after: 10 })
+        ? para(pRun(isBm ? "* CADANGAN TERBAIK *" : "* RECOMMENDED *", { sz: density.microSz - 2, bold: true, color: hdrColor === "111827" ? "111827" : "FDE047" }), { align: "center", after: 8 })
         : "";
       return cell(
         [
           badgeLine,
-          para(pRun(lbl, { sz: density.hdrSz, bold: true, color: isRec ? "073B42" : "082026" }), { align: "center", after: 15 }),
+          para(pRun(lbl, { sz: density.hdrSz, bold: true, color: hdrColor }), { align: "center", after: 12 }),
           para(
-            pRun(fmtRm(opt.monthly_myr), { sz: density.priceSz, bold: true, color: isRec ? "007C87" : "073B42" }) +
-              pRun(isBm ? "/bln" : "/mo", { sz: density.microSz, color: "52737D" }),
-            { align: "center", after: 10 }
+            pRun(fmtRm(opt.monthly_myr), { sz: density.priceSz, bold: true, color: hdrColor }) +
+              pRun(isBm ? "/bln" : "/mo", { sz: density.microSz, bold: true, color: hdrColor }),
+            { align: "center", after: 8 }
           ),
-          para(pRun(`${fmtRm(opt.annual_myr)} ${isBm ? "/ thn" : "/ yr"}`, { sz: density.microSz, color: "52737D" }), { align: "center", after: 0 }),
+          para(pRun(`${fmtRm(opt.annual_myr)}${isBm ? "/thn" : "/yr"}`, { sz: density.microSz, bold: true, color: hdrColor }), { align: "center", after: 0 }),
         ].join(""),
         {
           width: colWidths[idx + 1],
-          fill: isRec ? "EAF7F8" : "F4F9FA",
-          borderColor: isRec ? "008E98" : "D2E3E8",
-          topAccent: isRec ? "D9820B" : "073B42",
+          fill: hdrFill,
+          borderColor: theme.border,
+          borderSize: 6,
+          topAccent: isRec ? "D97706" : theme.border,
           padTB: density.hdrPad,
           padLR: density.padLR,
         }
@@ -224,40 +315,54 @@
       if (sec !== lastSection) {
         lastSection = sec;
         rowsXml.push(
-          `<w:tr>${cell(para(pRun(sec.toUpperCase(), { sz: density.secSz, bold: true, color: "073B42" }), { after: 8 }), {
+          `<w:tr>${cell(para(pRun(sec.toUpperCase(), { sz: density.secSz, bold: true, color: theme.secText }), { after: 6 }), {
             width: contentWidth,
             gridSpan: totalCols,
-            fill: "E6F4F6",
-            borderColor: "C5E0E5",
-            padTB: 48,
+            fill: theme.secBg,
+            borderColor: theme.border,
+            borderSize: 6,
+            padTB: 44,
             padLR: density.padLR,
           })}</w:tr>`
         );
       }
 
+      const lblStr = String(row.label || "");
+      const isKhairat = /khairat|compassionate/i.test(lblStr);
+      const autoMergeEligible =
+        /khairat|compassionate|deductible|outpatient|early\s+enhancer|investment\s+booster/i.test(lblStr);
+
       const labelCell = cell(
-        para(pRun(cleanText(row.label || (isBm ? "Manfaat" : "Benefit")), { sz: density.cellSz, bold: true, color: "082026" }), { after: 8 }),
-        { width: colWidths[0], fill: "FFFFFF", borderColor: "DCE8EC", padTB: density.cellPad, padLR: density.padLR }
+        para(pRun(cleanText(row.label || (isBm ? "Manfaat" : "Benefit")), { sz: density.cellSz, bold: true, color: isKhairat ? theme.khairatText : theme.featText }), { after: 6 }),
+        {
+          width: colWidths[0],
+          fill: isKhairat ? theme.khairatBg : theme.featBg,
+          borderColor: theme.border,
+          borderSize: 6,
+          padTB: density.cellPad,
+          padLR: density.padLR,
+        }
       );
 
-      // Merge identical cells across columns for Khairat Kematian / Compassionate
-      const isKhairat = /khairat|compassionate|death\s*benefit/i.test(String(row.label || ""));
       const rowVals = options.map((_, i) => String((row.values && row.values[i]) || "").trim());
       const canMerge =
         options.length > 1 &&
-        (isKhairat || row.merge_same) &&
+        (autoMergeEligible || row.merge_same) &&
         rowVals[0] &&
         !isGapVal(rowVals[0]) &&
         rowVals.every((v) => v.toLowerCase().replace(/\s+/g, " ") === rowVals[0].toLowerCase().replace(/\s+/g, " "));
 
       if (canMerge) {
+        const mergedFill = isKhairat ? theme.khairatBg : theme.rowTint;
+        const mergedColor = isKhairat ? theme.khairatText : "0A0A0A";
         const mergedCell = cell(
-          para(pRun(cleanText(rowVals[0]), { sz: density.cellSz, bold: true, color: "073B42" }), { align: "center", after: 8 }),
+          para(pRun(cleanText(rowVals[0]), { sz: density.cellSz, bold: true, color: mergedColor }), { align: "center", after: 6 }),
           {
             width: contentWidth - colWidths[0],
             gridSpan: n,
-            fill: "F8FCFD",
-            borderColor: "DCE8EC",
+            fill: mergedFill,
+            borderColor: theme.border,
+            borderSize: 6,
             padTB: density.cellPad,
             padLR: density.padLR,
           }
@@ -270,21 +375,23 @@
         const isRec = Boolean(opt.recommended);
         const raw = Array.isArray(row.values) ? row.values[idx] : "";
         const rawTrim = String(raw === null || raw === undefined ? "" : raw).trim();
-        const fill = isRec ? "F2FAFB" : "FFFFFF";
+        const fill = isKhairat ? theme.khairatBg : isRec ? theme.rowTint : "FFFFFF";
+        const baseColor = isKhairat ? theme.khairatText : "0A0A0A";
         let runXml;
         if (/^n\/?a$/i.test(rawTrim) || /^tidak\s*berkenaan$/i.test(rawTrim)) {
-          runXml = pRun(isBm ? "Tidak Berkenaan" : "N/A", { sz: density.cellSz - 2, italic: true, color: "94A3B8" });
+          runXml = pRun(isBm ? "Tidak Berkenaan" : "N/A", { sz: density.cellSz - 2, italic: true, color: "64748B" });
         } else if (isGapVal(rawTrim)) {
-          runXml = pRun(isBm ? "Tidak Termasuk" : "Not Included", { sz: density.cellSz - 2, italic: true, color: "94A3B8" });
+          runXml = pRun(isBm ? "Tidak Termasuk" : "Not Included", { sz: density.cellSz - 2, italic: true, color: "64748B" });
         } else if (/^(included|yes|true|termasuk|\u2713)$/i.test(rawTrim)) {
-          runXml = pRun(isBm ? "Termasuk" : "Included", { sz: density.cellSz, bold: true, color: "007C87" });
+          runXml = pRun(isBm ? "\u2713 Termasuk" : "\u2713 Included", { sz: density.cellSz, bold: true, color: isKhairat ? theme.khairatText : "0F172A" });
         } else {
-          runXml = pRun(cleanText(rawTrim), { sz: density.cellSz, bold: isRec, color: isRec ? "073B42" : "1F2937" });
+          runXml = pRun(cleanText(rawTrim), { sz: density.cellSz, bold: true, color: baseColor });
         }
-        return cell(para(runXml, { align: "center", after: 8 }), {
+        return cell(para(runXml, { align: "center", after: 6 }), {
           width: colWidths[idx + 1],
           fill,
-          borderColor: isRec ? "B8E0E4" : "DCE8EC",
+          borderColor: theme.border,
+          borderSize: 6,
           padTB: density.cellPad,
           padLR: density.padLR,
         });
@@ -299,23 +406,48 @@
   function resolveBrandAssets(state) {
     const assets = global.JposBrandAssets || {};
     const show = state.show_branding !== false;
-    if (!show) return { hasGe: false, hasIl: false, geBytes: null, ilBytes: null, geW: 834, geH: 176, ilW: 360, ilH: 324 };
+    if (!show) return { hasGe: false, hasIl: false, geBytes: null, ilBytes: null, geExt: "png", ilExt: "png", geW: 834, geH: 176, ilW: 955, ilH: 206 };
     const geData = state.custom_ge_logo || assets.greatEasternPng || "";
     const ilData = state.custom_il_logo || assets.iconLegacyPng || "";
-    const geBytes = dataUrlToUint8Array(geData);
-    const ilBytes = dataUrlToUint8Array(ilData);
+    const geImg = parseDataUrlImage(geData);
+    const ilImg = parseDataUrlImage(ilData);
     return {
-      hasGe: Boolean(geBytes && geBytes.length > 0),
-      hasIl: Boolean(ilBytes && ilBytes.length > 0),
-      geBytes,
-      ilBytes,
-      geW: Number(assets.greatEasternW) || 834,
-      geH: Number(assets.greatEasternH) || 176,
-      ilW: Number(assets.iconLegacyW) || 360,
-      ilH: Number(assets.iconLegacyH) || 324,
+      hasGe: Boolean(geImg && geImg.bytes && geImg.bytes.length > 0),
+      hasIl: Boolean(ilImg && ilImg.bytes && ilImg.bytes.length > 0),
+      geBytes: geImg ? geImg.bytes : null,
+      ilBytes: ilImg ? ilImg.bytes : null,
+      geExt: geImg ? geImg.ext : "png",
+      ilExt: ilImg ? ilImg.ext : "png",
+      geW: (geImg && geImg.width) || Number(assets.greatEasternW) || 834,
+      geH: (geImg && geImg.height) || Number(assets.greatEasternH) || 176,
+      ilW: (ilImg && ilImg.width) || Number(assets.iconLegacyW) || 955,
+      ilH: (ilImg && ilImg.height) || Number(assets.iconLegacyH) || 206,
       phone: state.agency_phone || assets.defaultAgencyPhone || "03-41419960 / 9961",
       address: state.agency_address || assets.defaultAgencyAddress || "L08-10, Wangsa 118, Jalan Wangsa Delima, Wangsa Maju, 53300 Kuala Lumpur",
     };
+  }
+
+  function buildPillarsTable(contentWidth) {
+    const pillars = [
+      { label: "Wealth Distribution Hibah", fill: "DCFCE7", border: "15803D" },
+      { label: "Business Insurance", fill: "DBEAFE", border: "1D4ED8" },
+      { label: "Savings & Investment", fill: "FEF3C7", border: "B45309" },
+      { label: "Retirement Planning", fill: "E5E7EB", border: "374151" },
+      { label: "Debt Cancellation", fill: "FFEDD5", border: "C2410C" },
+      { label: "Child Education", fill: "E0E7FF", border: "4338CA" },
+    ];
+    const colW = Math.floor(contentWidth / pillars.length);
+    const colWidths = pillars.map(() => colW);
+    colWidths[colWidths.length - 1] += contentWidth - colW * pillars.length;
+    const cells = pillars
+      .map((p, idx) =>
+        cell(
+          para(pRun(p.label.toUpperCase(), { sz: 13, bold: true, color: "0F172A" }), { align: "center", after: 0 }),
+          { width: colWidths[idx], fill: p.fill, borderColor: p.border, borderSize: 8, padTB: 45, padLR: 45 }
+        )
+      )
+      .join("");
+    return tableWrap(`<w:tr>${cells}</w:tr>`, contentWidth, colWidths, 40);
   }
 
   function buildDocumentXml(state, brand) {
@@ -324,14 +456,15 @@
     const lang = String(state.doc_lang || "en").toLowerCase() === "bm" ? "bm" : "en";
     const isBm = lang === "bm";
     const terms = terminology(state.product_line);
+    const theme = resolveTheme(state);
 
     const pgW = isLandscape ? 16838 : 11906;
     const pgH = isLandscape ? 11906 : 16838;
-    const margin = isLandscape ? 500 : 540;
+    const margin = isLandscape ? 480 : 500;
     const contentWidth = pgW - margin * 2;
 
     const options = Array.isArray(state.options) ? state.options.slice(0, 5) : [];
-    const matrixRows = Array.isArray(state.matrix_rows) && state.matrix_rows.length > 0
+    const matrixRows = Array.isArray(state.matrix_rows)
       ? state.matrix_rows
       : [{ section: "Protection & Benefits", label: isBm ? "Perlindungan Asas" : "Basic Protection", values: options.map((o) => fmtRm(o.sum_covered_myr)) }];
 
@@ -339,54 +472,54 @@
     const manyCols = options.length >= 4;
 
     const density = {
-      titleSz: isLandscape ? 34 : 32,
-      hdrSz: manyCols ? 18 : 20,
-      priceSz: manyCols ? 22 : 28,
-      cellSz: manyCols ? 17 : 20,
+      titleSz: isLandscape ? 28 : 26,
+      hdrSz: manyCols ? 17 : 19,
+      priceSz: manyCols ? 21 : 26,
+      cellSz: manyCols ? 16 : 19,
       secSz: manyCols ? 16 : 18,
       microSz: manyCols ? 14 : 16,
-      footerSz: 15,
-      hdrPad: manyCols ? 65 : 80,
-      cellPad: manyCols ? 46 : 62,
-      padLR: manyCols ? 65 : 95,
+      footerSz: 14,
+      hdrPad: manyCols ? 55 : 70,
+      cellPad: manyCols ? 42 : 55,
+      padLR: manyCols ? 60 : 90,
     };
 
     const isSmoker = /yes|smoker|ya|perokok|true/i.test(String(state.smoker || "No"));
     const profileParts = [
-      state.age ? `ANB ${state.age}` : "",
+      state.client_name || (isBm ? "Prospek" : "Client"),
+      state.age ? `ANB: ${state.age} ${isBm ? "Tahun" : "Yrs"}` : "",
       state.gender || "",
       isSmoker ? (isBm ? "Perokok" : "Smoker") : (isBm ? "Bukan Perokok" : "Non-Smoker"),
       state.occupation_class || "",
     ].filter(Boolean);
 
-    const termParts = [
+    const metaParts = [
       state.payment_term ? `${isBm ? "Bayaran" : "Pay Mode"}: ${state.payment_term}` : "",
-      state.coverage_term ? `${isBm ? "Tempoh" : "Term"}: ${state.coverage_term}` : "",
       state.illustration_date ? `${isBm ? "Tarikh" : "Date"}: ${state.illustration_date}` : "",
     ].filter(Boolean);
 
-    // Optional Print Brand Letterhead Row (Great Eastern + Centered Icon Legacy Lockup + Agency Office Details)
+    // Optional Print Brand Letterhead Row (Great Eastern + Bigger Centered Icon Legacy Lockup + Dark High-Contrast Agency Info)
     let brandHeaderXml = "";
     if (brand.hasGe || brand.hasIl) {
-      const geW = Math.round(contentWidth * 0.34);
-      const ilW = Math.round(contentWidth * 0.34);
+      const geW = Math.round(contentWidth * 0.28);
+      const ilW = Math.round(contentWidth * 0.42);
       const infoW = contentWidth - geW - ilW;
 
-      const geCx = 2050000;
+      const geCx = 1950000;
       const geCy = Math.round(geCx * ((brand.geH || 176) / (brand.geW || 834)));
       const ilAspect = (brand.ilW || 955) / (brand.ilH || 206);
-      const ilCx = ilAspect > 2.2 ? 2150000 : Math.round(620000 * ilAspect);
+      const ilCx = ilAspect > 2.2 ? 2750000 : Math.round(720000 * ilAspect);
       const ilCy = Math.round(ilCx / ilAspect);
 
       const geInner = brand.hasGe
         ? para(buildInlineDrawingXml("rIdImgGE", 101, "GreatEasternLogo", geCx, geCy), { after: 0 })
-        : para(pRun(terms.operator, { sz: 18, bold: true, color: "073B42" }), { after: 0 });
+        : para(pRun(terms.operator, { sz: 18, bold: true, color: "0F172A" }), { after: 0 });
       const ilInner = brand.hasIl
         ? para(buildInlineDrawingXml("rIdImgIL", 102, "IconLegacyLogo", ilCx, ilCy), { align: "center", after: 0 })
-        : para(pRun("Icon Legacy", { sz: 18, bold: true, color: "007C87" }), { align: "center", after: 0 });
+        : para(pRun("Icon Legacy", { sz: 22, bold: true, color: "007C87" }), { align: "center", after: 0 });
       const infoInner = [
-        para(pRun(`Tel: ${brand.phone}`, { sz: 16, bold: true, color: "007C87" }), { align: "right", after: 10 }),
-        para(pRun(brand.address, { sz: 14, color: "52737D" }), { align: "right", after: 0 }),
+        para(pRun(`Tel: ${brand.phone}`, { sz: 16, bold: true, color: "0F172A" }), { align: "right", after: 8 }),
+        para(pRun(brand.address, { sz: 14, color: "334155" }), { align: "right", after: 0 }),
       ].join("");
 
       brandHeaderXml = tableWrap(
@@ -401,48 +534,40 @@
       );
     }
 
-    const headerLeftW = Math.round(contentWidth * 0.66);
-    const headerRightW = contentWidth - headerLeftW;
-    const headerTable = tableWrap(
-      `<w:tr>
-        ${cell(
-          [
-            para(pRun(`ICON LEGACY  |  ${terms.operator.toUpperCase()}`, { sz: 16, bold: true, color: "007C87" }), { after: 15 }),
-            para(pRun(`${state.plan_name || (isBm ? "Perlindungan" : "Protection")} | ${isBm ? "Perbandingan Pelan" : "Side-by-Side Comparison"}`, { sz: density.titleSz, bold: true, color: "073B42" }), { after: 15 }),
-            para(pRun(termParts.join("  |  "), { sz: density.microSz, color: "52737D" }), { after: 0 }),
-          ].join(""),
-          { width: headerLeftW, noBorders: true, padTB: 15, padLR: 0 }
-        )}
-        ${cell(
-          [
-            para(pRun(isBm ? "DISEDIAKAN UNTUK" : "PREPARED FOR", { sz: 14, bold: true, color: "F5A623" }), { align: "right", after: 10 }),
-            para(pRun(state.client_name || (isBm ? "Prospek" : "Client"), { sz: 24, bold: true, color: "FFFFFF" }), { align: "right", after: 10 }),
-            para(pRun(profileParts.join(" | "), { sz: 16, color: "CFE7EA" }), { align: "right", after: 0 }),
-          ].join(""),
-          { width: headerRightW, fill: "073B42", borderColor: "073B42", padTB: 80, padLR: 130 }
-        )}
-      </w:tr>`,
+    // Client Profile Strip + Full-Width Colored Plan Banner
+    const clientLineXml = para(
+      pRun(profileParts.join("   |   "), { sz: 17, bold: true, color: "0F172A" }) +
+        (metaParts.length ? pRun(`     (${metaParts.join(" | ")})`, { sz: 15, color: "334155" }) : ""),
+      { align: "center", before: 30, after: 35 }
+    );
+
+    const planHeadline = `${state.plan_name || (isBm ? "Perlindungan Peribadi" : "Personal Protection")} - ${isBm ? "PERBANDINGAN PELAN" : "SIDE-BY-SIDE COMPARISON"}`.toUpperCase();
+    const bannerTable = tableWrap(
+      `<w:tr>${cell(
+        para(pRun(planHeadline, { sz: density.titleSz, bold: true, color: theme.bannerText }), { align: "center", after: 6 }) +
+          para(pRun(`ICON LEGACY  |  ${terms.operator.toUpperCase()}`, { sz: 14, bold: true, color: theme.bannerText }), { align: "center", after: 0 }),
+        { width: contentWidth, fill: theme.bannerBg, borderColor: theme.border, borderSize: 8, padTB: 70, padLR: 120 }
+      )}</w:tr>`,
       contentWidth,
-      [headerLeftW, headerRightW],
+      [contentWidth],
       0
     );
 
-    const divider = para("", { bottomBorder: "008E98", after: 80, before: 15 });
-    const matrixXml = options.length > 0 ? buildUnifiedMatrixTable(options, matrixRows, terms, contentWidth, density, lang) : "";
+    const matrixXml = options.length > 0 ? buildUnifiedMatrixTable(options, matrixRows, terms, theme, contentWidth, density, lang) : "";
 
     let extraXml = "";
     if (customFields.length > 0) {
       const cfText = customFields.map((f) => `${f.label}: ${f.value}`).join("   |   ");
-      extraXml += para(pRun(`${isBm ? "Nota Penting" : "Key Notes"}: ${cfText}`, { sz: density.microSz, color: "2D4D56" }), { before: 70, after: 20 });
+      extraXml += para(pRun(`${isBm ? "Nota Penting" : "Key Notes"}: ${cfText}`, { sz: density.microSz, color: "1E293B" }), { before: 60, after: 20 });
     }
     const bannerText = isBm ? (state.campaign_banner_bm || state.campaign_banner) : state.campaign_banner;
     if (bannerText) {
       extraXml +=
-        para("", { before: 40, after: 0 }) +
+        para("", { before: 35, after: 0 }) +
         tableWrap(
           `<w:tr>${cell(
-            para(pRun(isBm ? "Info Kempen: " : "Campaign Highlight: ", { sz: density.microSz, bold: true, color: "FDB515" }) + pRun(bannerText, { sz: density.microSz, color: "FFFFFF" }), { after: 5 }),
-            { width: contentWidth, fill: "073B42", borderColor: "073B42", padTB: 60, padLR: 110 }
+            para(pRun(isBm ? "Info Kempen: " : "Campaign Highlight: ", { sz: density.microSz, bold: true, color: theme.bannerText }) + pRun(bannerText, { sz: density.microSz, color: theme.bannerText }), { after: 5 }),
+            { width: contentWidth, fill: theme.bannerBg, borderColor: theme.border, borderSize: 6, padTB: 55, padLR: 110 }
           )}</w:tr>`,
           contentWidth,
           [contentWidth],
@@ -452,11 +577,11 @@
     const advisorName = (state.advisor_name || "Jay").trim() || "Jay";
     if (state.advisor_note) {
       extraXml +=
-        para("", { before: 40, after: 0 }) +
+        para("", { before: 35, after: 0 }) +
         tableWrap(
           `<w:tr>${cell(
-            para(pRun(isBm ? `Pandangan ${advisorName}: ` : `${advisorName}'s Takeaway: `, { sz: density.microSz, bold: true, color: "B45309" }) + pRun(state.advisor_note, { sz: density.microSz, color: "082026" }), { after: 5 }),
-            { width: contentWidth, fill: "FFFBEB", borderColor: "F59E0B", padTB: 55, padLR: 110 }
+            para(pRun(isBm ? `Pandangan ${advisorName}: ` : `${advisorName}'s Takeaway: `, { sz: density.microSz, bold: true, color: "92400E" }) + pRun(state.advisor_note, { sz: density.microSz, color: "0F172A" }), { after: 5 }),
+            { width: contentWidth, fill: "FFFBEB", borderColor: "B45309", borderSize: 6, padTB: 50, padLR: 110 }
           )}</w:tr>`,
           contentWidth,
           [contentWidth],
@@ -464,10 +589,15 @@
         );
     }
 
+    const pillarsXml =
+      state.show_pillars !== false
+        ? para("", { before: 45, after: 0 }) + buildPillarsTable(contentWidth)
+        : "";
+
     const disclaimerText = (isBm ? terms.disclaimerBm : terms.disclaimer).replace(/^(Prepared by|Disediakan oleh) Jay\b/, `$1 ${advisorName}`);
     const footerXml =
-      para(pRun(`${advisorName} | ${isBm ? terms.identityBm : terms.identity}`, { sz: density.footerSz, bold: true, color: "073B42" }), { before: 75, after: 12, bottomBorder: "D2E3E8" }) +
-      para(pRun(disclaimerText, { sz: density.footerSz - 1, color: "52737D" }), { after: 0 });
+      para(pRun(`${advisorName} | ${isBm ? terms.identityBm : terms.identity}`, { sz: density.footerSz, bold: true, color: "0F172A" }), { before: 55, after: 10, bottomBorder: "334155" }) +
+      para(pRun(disclaimerText, { sz: density.footerSz - 1, color: "334155" }), { after: 0 });
 
     const orientAttr = isLandscape ? ` w:orient="landscape"` : "";
 
@@ -475,10 +605,11 @@
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
   <w:body>
     ${brandHeaderXml}
-    ${headerTable}
-    ${divider}
+    ${clientLineXml}
+    ${bannerTable}
     ${matrixXml}
     ${extraXml}
+    ${pillarsXml}
     ${footerXml}
     <w:sectPr>
       <w:pgSz w:w="${pgW}" w:h="${pgH}"${orientAttr}/>
@@ -579,6 +710,8 @@
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Default Extension="png" ContentType="image/png"/>
+  <Default Extension="jpg" ContentType="image/jpeg"/>
+  <Default Extension="jpeg" ContentType="image/jpeg"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
   <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
 </Types>`;
@@ -588,12 +721,14 @@
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
 </Relationships>`;
 
-    const docRelItems = [];
+    const docRelItems = [
+      `<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`,
+    ];
     if (brand.hasGe) {
-      docRelItems.push(`<Relationship Id="rIdImgGE" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/ge-logo.png"/>`);
+      docRelItems.push(`<Relationship Id="rIdImgGE" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/ge-logo.${brand.geExt}"/>`);
     }
     if (brand.hasIl) {
-      docRelItems.push(`<Relationship Id="rIdImgIL" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/il-logo.png"/>`);
+      docRelItems.push(`<Relationship Id="rIdImgIL" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/il-logo.${brand.ilExt}"/>`);
     }
     const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${docRelItems.join("")}</Relationships>`;
@@ -623,10 +758,10 @@
       { name: "word/document.xml", content: docXml },
     ];
     if (brand.hasGe) {
-      zipEntries.push({ name: "word/media/ge-logo.png", content: brand.geBytes });
+      zipEntries.push({ name: `word/media/ge-logo.${brand.geExt}`, content: brand.geBytes });
     }
     if (brand.hasIl) {
-      zipEntries.push({ name: "word/media/il-logo.png", content: brand.ilBytes });
+      zipEntries.push({ name: `word/media/il-logo.${brand.ilExt}`, content: brand.ilBytes });
     }
 
     return buildZipStore(zipEntries);

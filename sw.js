@@ -1,4 +1,4 @@
-const CACHE_NAME = "jpos-studio-v2-5";
+const CACHE_NAME = "jpos-studio-v3-0";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -9,7 +9,9 @@ const CORE_ASSETS = [
   "./docx-exporter.js",
   "./manifest.json",
   "./assets/icon-legacy-logo.png",
-  "./assets/great-eastern-logos.png"
+  "./assets/great-eastern-logos.png",
+  "./assets/icon-192.png",
+  "./assets/icon-512.png"
 ];
 
 self.addEventListener("install", (event) => {
@@ -37,6 +39,10 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match("./index.html")))
+      .catch(() => caches.match(event.request).then((cached) => {
+        if (cached) return cached;
+        if (event.request.mode === "navigate") return caches.match("./index.html");
+        return Response.error();
+      }))
   );
 });
