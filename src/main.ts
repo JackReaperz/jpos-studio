@@ -215,7 +215,10 @@ function renderOptionsEditor(): void {
     row.className = `opt-row-box ${opt.recommended ? "is-rec" : ""}`;
     row.innerHTML = `
       <div class="opt-row-head">
-        <strong style="font-size:12px;">Column ${idx + 1}${opt.plan_name ? ` (${escHtml(opt.plan_name)})` : ""}</strong>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <span class="opt-drag-handle mx-drag-handle" title="Drag to reorder column">&#8942;&#8942;</span>
+          <strong style="font-size:12px;">Column ${idx + 1}${opt.plan_name ? ` (${escHtml(opt.plan_name)})` : ""}</strong>
+        </div>
         <div style="display:flex; gap:10px; align-items:center;">
           <label style="font-size:11.5px; cursor:pointer; display:flex; align-items:center; gap:4px;">
             <input type="radio" name="rec-opt" ${opt.recommended ? "checked" : ""} data-rec="${idx}" /> Recommended
@@ -232,6 +235,29 @@ function renderOptionsEditor(): void {
     container.appendChild(row);
   });
 }
+
+Sortable.create(el("options-list"), {
+  handle: ".opt-drag-handle",
+  animation: 150,
+  ghostClass: "mx-card-ghost",
+  onEnd(evt) {
+    const oldIdx = evt.oldIndex;
+    const newIdx = evt.newIndex;
+    if (oldIdx === undefined || newIdx === undefined || oldIdx === newIdx) return;
+    const [movedOpt] = state.options.splice(oldIdx, 1);
+    if (!movedOpt) return;
+    state.options.splice(newIdx, 0, movedOpt);
+    (state.matrix_rows || []).forEach((row) => {
+      if (!Array.isArray(row.values)) return;
+      while (row.values.length < state.options.length) row.values.push("");
+      const [movedVal] = row.values.splice(oldIdx, 1);
+      row.values.splice(newIdx, 0, movedVal ?? "");
+    });
+    renderOptionsEditor();
+    renderMatrixEditor();
+    renderPreview();
+  },
+});
 
 function renderMatrixEditor(): void {
   const opts = (state.options || []).slice(0, 5);

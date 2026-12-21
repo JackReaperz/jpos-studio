@@ -33,33 +33,33 @@ export const PLAN_THEMES: Record<Exclude<PlanThemeId, "auto">, PlanTheme> = {
   },
   evolusi: {
     id: "evolusi",
-    name: "i-Medi Evolusi (Emerald & Gold)",
-    bannerBg: "#F8E39C",
-    bannerText: "#0B2239",
-    featBg: "#1F6F54",
+    name: "i-Medi Evolusi (Forest Emerald & Champagne)",
+    bannerBg: "#134E3A",
+    bannerText: "#F5E6C4",
+    featBg: "#185D46",
     featText: "#FFFFFF",
-    headerBg: "#2E8B6A",
+    headerBg: "#237357",
     headerText: "#FFFFFF",
-    recHeaderBg: "#165540",
-    secBg: "#FDECB2",
-    secText: "#0B2239",
-    khairatBg: "#F8E39C",
-    khairatText: "#0B2239",
-    rowTint: "#F3FBF7",
+    recHeaderBg: "#0F3D2D",
+    secBg: "#E6F4EE",
+    secText: "#0E3B2B",
+    khairatBg: "#134E3A",
+    khairatText: "#FFFFFF",
+    rowTint: "#F5FBF8",
     border: "#1E293B",
-    accent: "#1F6F54",
+    accent: "#185D46",
   },
   shield: {
     id: "shield",
-    name: "i-Medi Shield (Icon Legacy Teal)",
+    name: "i-Medi Shield (Icon Legacy Deep Teal)",
     bannerBg: "#073B42",
     bannerText: "#FFFFFF",
     featBg: "#0A4B54",
     featText: "#FFFFFF",
-    headerBg: "#006D77",
+    headerBg: "#0E6973",
     headerText: "#FFFFFF",
-    recHeaderBg: "#053B42",
-    secBg: "#DDF2F4",
+    recHeaderBg: "#05333A",
+    secBg: "#E1F2F4",
     secText: "#072B30",
     khairatBg: "#073B42",
     khairatText: "#FFFFFF",
@@ -69,75 +69,75 @@ export const PLAN_THEMES: Record<Exclude<PlanThemeId, "auto">, PlanTheme> = {
   },
   chinta: {
     id: "chinta",
-    name: "i-Great Chinta (Teal & Berry)",
-    bannerBg: "#007A7A",
-    bannerText: "#FFFFFF",
-    featBg: "#FDF6C3",
-    featText: "#111827",
-    headerBg: "#B83256",
+    name: "i-Great Chinta (Rosewood Burgundy & Ivory)",
+    bannerBg: "#5B1A33",
+    bannerText: "#FCE7F3",
+    featBg: "#6E213F",
+    featText: "#FFFFFF",
+    headerBg: "#8F2D52",
     headerText: "#FFFFFF",
-    recHeaderBg: "#8F2240",
-    secBg: "#007A7A",
-    secText: "#FFFFFF",
-    khairatBg: "#007A7A",
+    recHeaderBg: "#4A1429",
+    secBg: "#F9EBF0",
+    secText: "#4A1429",
+    khairatBg: "#5B1A33",
     khairatText: "#FFFFFF",
-    rowTint: "#FFFDF5",
+    rowTint: "#FDF8FA",
     border: "#1E293B",
-    accent: "#B83256",
+    accent: "#8F2D52",
   },
   megaplus: {
     id: "megaplus",
-    name: "i-Great Mega Plus (Navy, Red & Gold)",
-    bannerBg: "#132263",
-    bannerText: "#FFFFFF",
-    featBg: "#B41C1C",
+    name: "i-Great Mega Plus (Midnight Navy & Burnished Gold)",
+    bannerBg: "#14214D",
+    bannerText: "#FDE68A",
+    featBg: "#1B2C63",
     featText: "#FFFFFF",
-    headerBg: "#D99B00",
-    headerText: "#111827",
-    recHeaderBg: "#B88100",
-    secBg: "#132263",
-    secText: "#FFFFFF",
-    khairatBg: "#132263",
+    headerBg: "#8B5E12",
+    headerText: "#FFFFFF",
+    recHeaderBg: "#69450A",
+    secBg: "#EEF2FF",
+    secText: "#14214D",
+    khairatBg: "#14214D",
     khairatText: "#FFFFFF",
-    rowTint: "#FFFDF4",
+    rowTint: "#F8FAFF",
     border: "#1E293B",
-    accent: "#B41C1C",
+    accent: "#8B5E12",
   },
   nova: {
     id: "nova",
-    name: "i-Great Nova (Ocean Blue & Orange)",
-    bannerBg: "#0277BD",
-    bannerText: "#FFFFFF",
-    featBg: "#FEF08A",
-    featText: "#111827",
-    headerBg: "#C2410C",
+    name: "i-Great Nova (Deep Sapphire & Warm Copper)",
+    bannerBg: "#0C3B66",
+    bannerText: "#E0F2FE",
+    featBg: "#114B80",
+    featText: "#FFFFFF",
+    headerBg: "#9A471E",
     headerText: "#FFFFFF",
-    recHeaderBg: "#9A3412",
-    secBg: "#0277BD",
-    secText: "#FFFFFF",
-    khairatBg: "#0277BD",
+    recHeaderBg: "#753312",
+    secBg: "#E8F3FC",
+    secText: "#0C3B66",
+    khairatBg: "#0C3B66",
     khairatText: "#FFFFFF",
-    rowTint: "#F8FCFF",
+    rowTint: "#F5FAFF",
     border: "#1E293B",
-    accent: "#C2410C",
+    accent: "#114B80",
   },
   majestik: {
     id: "majestik",
-    name: "i-Great Majestik (Royal Indigo & Gold)",
-    bannerBg: "#2E2A72",
-    bannerText: "#FFFFFF",
-    featBg: "#312E81",
+    name: "i-Great Majestik (Imperial Indigo & Antique Gold)",
+    bannerBg: "#25205C",
+    bannerText: "#FEF3C7",
+    featBg: "#2F2A72",
     featText: "#FFFFFF",
-    headerBg: "#B45309",
+    headerBg: "#8C4A0E",
     headerText: "#FFFFFF",
-    recHeaderBg: "#92400E",
-    secBg: "#FEF3C7",
-    secText: "#1E1B4B",
-    khairatBg: "#2E2A72",
+    recHeaderBg: "#6A3608",
+    secBg: "#F1F0FB",
+    secText: "#25205C",
+    khairatBg: "#25205C",
     khairatText: "#FFFFFF",
-    rowTint: "#F8FAFC",
+    rowTint: "#F9F9FD",
     border: "#1E293B",
-    accent: "#B45309",
+    accent: "#8C4A0E",
   },
   multi: {
     id: "multi",
@@ -638,13 +638,43 @@ export function autoFitSheet(sheetEl: HTMLElement | null): boolean {
   sheetEl.style.setProperty("--fit-scale", "1");
   sheetEl.style.setProperty("--fit-pad", "1");
 
-  for (let step = 0; step < 20; step++) {
-    const overflow = sheetEl.scrollHeight - sheetEl.clientHeight;
-    if (overflow <= 2) break;
-    scale = Math.max(0.64, Math.round((scale - 0.024) * 1000) / 1000);
-    padScale = Math.max(0.54, Math.round((padScale - 0.03) * 1000) / 1000);
-    sheetEl.style.setProperty("--fit-scale", String(scale));
-    sheetEl.style.setProperty("--fit-pad", String(padScale));
+  // 1. If content overflows, tighten padding first, then gently scale font (keeping readable >= 0.78)
+  if (sheetEl.scrollHeight - sheetEl.clientHeight > 2) {
+    for (let step = 0; step < 22; step++) {
+      const overflow = sheetEl.scrollHeight - sheetEl.clientHeight;
+      if (overflow <= 2) break;
+      if (padScale > 0.62) {
+        padScale = Math.max(0.56, Math.round((padScale - 0.04) * 1000) / 1000);
+      } else {
+        padScale = Math.max(0.52, Math.round((padScale - 0.02) * 1000) / 1000);
+        scale = Math.max(0.76, Math.round((scale - 0.02) * 1000) / 1000);
+      }
+      sheetEl.style.setProperty("--fit-scale", String(scale));
+      sheetEl.style.setProperty("--fit-pad", String(padScale));
+    }
+    return true;
+  }
+
+  // 2. If content is sparse (< 84% of A4 height), gently scale up font & padding for crisp readability
+  const topEl = sheetEl.querySelector<HTMLElement>(".sheet-top");
+  const bottomEl = sheetEl.querySelector<HTMLElement>(".sheet-bottom");
+  if (topEl && bottomEl) {
+    const usedH = topEl.offsetHeight + bottomEl.offsetHeight + 44;
+    if (usedH < sheetEl.clientHeight * 0.84) {
+      for (let step = 0; step < 6; step++) {
+        const nextScale = Math.min(1.12, Math.round((scale + 0.025) * 1000) / 1000);
+        const nextPad = Math.min(1.18, Math.round((padScale + 0.035) * 1000) / 1000);
+        sheetEl.style.setProperty("--fit-scale", String(nextScale));
+        sheetEl.style.setProperty("--fit-pad", String(nextPad));
+        if (sheetEl.scrollHeight - sheetEl.clientHeight > 2) {
+          sheetEl.style.setProperty("--fit-scale", String(scale));
+          sheetEl.style.setProperty("--fit-pad", String(padScale));
+          break;
+        }
+        scale = nextScale;
+        padScale = nextPad;
+      }
+    }
   }
   return true;
 }

@@ -629,18 +629,19 @@ function extractMajestikBoosters(reader: { pageCount: number; readPageItems(p: n
   return { ibBands, eebBands };
 }
 
-export function detectPlanTheme(planName?: string, riders?: RiderItem[]): SinglePlanTheme {
+export function detectPlanTheme(planName?: string, riders?: RiderItem[], extraText?: string): SinglePlanTheme {
   const p = String(planName || "").toLowerCase();
   const riderStr = (Array.isArray(riders) ? riders : [])
     .map((r) => String(r && r.name ? r.name : ""))
     .join(" ")
     .toLowerCase();
+  const combined = `${p} ${riderStr} ${String(extraText || "").toLowerCase()}`;
   if (/chinta/i.test(p)) return "chinta";
   if (/mega\s*plus/i.test(p)) return "megaplus";
   if (/nova/i.test(p)) return "nova";
   if (/majestik/i.test(p)) return "majestik";
-  if (/signature|\bmesi\d*\b/i.test(p) || /signature|\bmesi\d*\b/i.test(riderStr)) return "signature";
-  if (/evolusi|\bmevo\d*\b/i.test(p) || /evolusi|\bmevo\d*\b/i.test(riderStr)) return "evolusi";
+  if (/i-?medi\s*signature|\bsignature\b|\bmesi\d*\b/i.test(combined)) return "signature";
+  if (/i-?medi\s*evolusi|\bevolusi\b|\bmevo\d*\b|\bmeev\d*\b|\bmev\d*\b/i.test(combined)) return "evolusi";
   return "shield";
 }
 
@@ -829,18 +830,22 @@ export async function parsePdfArrayBuffer(
       if (boosters.eebBands.length > 0) majestikMeta.eeb_bands = boosters.eebBands;
     }
 
-    const planTheme = detectPlanTheme(planName, benefitParsed.riders);
-
-    // Scan Medical Card PDS pages (pages 4..end) for Annual Limit and Deductible if a medical rider is present
+    // Scan Medical Card PDS pages (pages 4..end) for Annual Limit, Deductible, and exact Medical Rider variant name
     let medicalAnnualLimit = "";
     let medicalDeductible = "";
+    let detectedMedVariant = "";
     const hasMedicalRider = benefitParsed.riders.some((r) =>
-      /i-?medi|medishield|mevo|mesi|evolusi|signature|medical card/i.test(r.name)
+      /i-?medi|medishield|mevo|meev|mev|mesi|evolusi|signature|medical card/i.test(r.name)
     );
     if (hasMedicalRider) {
       for (let p = 3; p < reader.pageCount; p++) {
         const pItems = reader.readPageItems(p);
         const fullTxt = pItems.map((i) => i.text).join("\n");
+        if (!detectedMedVariant) {
+          if (/i-?Medi\s+Signature/i.test(fullTxt)) detectedMedVariant = "i-Medi Signature";
+          else if (/i-?Medi\s+Evolusi/i.test(fullTxt)) detectedMedVariant = "i-Medi Evolusi";
+          else if (/i-?Medi\s+Shield/i.test(fullTxt)) detectedMedVariant = "i-Medi Shield";
+        }
         if (!medicalAnnualLimit) {
           const alMatch = fullTxt.match(/Overall\s+Annual\s+Limit\s*:\s*RM\s*([\d,]+)/i);
           if (alMatch) medicalAnnualLimit = `RM${alMatch[1]}`;
@@ -851,17 +856,26 @@ export async function parsePdfArrayBuffer(
             ? pItems.filter((i) => i.x >= Math.max(95, recHdr.x - 30) && i.x < recHdr.x + 130)
             : pItems;
           const colTxt = colItems.map((i) => i.text).join(" ");
-          medicalDeductible = formatDeductibleClean(colTxt, planTheme);
+          const prelimTheme = detectPlanTheme(planName, benefitParsed.riders, detectedMedVariant);
+          medicalDeductible = formatDeductibleClean(colTxt, prelimTheme);
         }
-        if (medicalAnnualLimit && medicalDeductible) break;
+        if (medicalAnnualLimit && medicalDeductible && detectedMedVariant) break;
       }
       if (!medicalDeductible) missingFields.push("Medical Deductible");
+    }
+
+    const planTheme = detectPlanTheme(planName, benefitParsed.riders, detectedMedVariant);
+    let resolvedPlanName = planName;
+    if (/^i-?Great\s+Evo$/i.test(resolvedPlanName)) {
+      if (planTheme === "signature") resolvedPlanName = "i-Great Evo (i-Medi Signature)";
+      else if (planTheme === "evolusi") resolvedPlanName = "i-Great Evo (i-Medi Evolusi)";
+      else if (detectedMedVariant) resolvedPlanName = `i-Great Evo (${detectedMedVariant})`;
     }
 
     const ridersWithTotal: RiderItem[] = [...benefitParsed.riders];
     if (monthlyResolved > 0 || annualResolved > 0) {
       ridersWithTotal.push({
-        name: `Total (${planName || "Plan"})`,
+        name: `Total (${resolvedPlanName || "Plan"})`,
         sum_covered_myr: benefitParsed.basicSumCovered || "",
         monthly_myr: monthlyResolved || "",
         annual_myr: annualResolved || "",
@@ -904,7 +918,7 @@ export async function parsePdfArrayBuffer(
       smoker,
       occupation_class: occClass,
       product_line: productLine,
-      plan_name: planName,
+      plan_name: resolvedPlanName,
       plan_theme: planTheme,
       plan_type_label: planTypeLabel,
       payment_term: paymentTermText,
@@ -969,7 +983,7 @@ function classifyRiderBucket(name: string, isConv: boolean): { key: string; labe
         : "Critical Illness Coverage (50 Illnesses)",
     };
   }
-  if (/i-?medi|medishield|\bt\s*mevo|\bmevo\d*|\bt\s*mesi|\bmesi\d*|evolusi|signature|medical card/i.test(n)) {
+  if (/i-?medi|medishield|\bt\s*mevo|\bmevo\d*|\bt\s*meev|\bmeev\d*|\bt\s*mev|\bmev\d*|\bt\s*mesi|\bmesi\d*|evolusi|signature|medical card/i.test(n)) {
     return { key: "medical_card", label: "Room & Board" };
   }
   if (/\bt\s*hb\b|hospitali[sz]ation\s+benefit|hospital\s+cash/i.test(n)) {
@@ -1319,7 +1333,9 @@ export function mergeParsedFiles(parsedList: ParsedQuotation[]): ProposalState |
     return diff !== 0 ? diff : (Number(a.monthly_myr) || 0) - (Number(b.monthly_myr) || 0);
   });
 
-  const uniquePlans = new Set(sorted.map((s) => (s.plan_name || "").toLowerCase().trim()).filter(Boolean));
+  const uniquePlans = new Set(
+    sorted.map((s) => `${(s.plan_name || "").toLowerCase().trim()}::${s.plan_theme}`).filter(Boolean)
+  );
   const isMultiPlan = uniquePlans.size > 1;
 
   const presets: Record<number, string[]> = {
