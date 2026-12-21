@@ -1,4 +1,4 @@
-import { combined, multiply, add } from "./money";
+import { combined, multiply } from "./money";
 import { openPdfWithOxide, redactNric, type PdfTextItem, type PdfDocumentReader } from "./pdf-engine";
 import type {
   CashValueMilestone,
@@ -11,6 +11,7 @@ import type {
   ProductLine,
   ProposalState,
   RiderItem,
+  SurrenderAccounts,
 } from "./types";
 
 export { redactNric };
@@ -578,22 +579,84 @@ function extractCashValueRows(
   return dataRows;
 }
 
-function extractMajestikMaturity(items: PdfTextItem[]): Omit<MajestikMeta, "basic_annual_myr"> | null {
-  const joined = items.map((i) => i.text).join(" ");
-  if (!/Maturity\s+Booster/i.test(joined) || !/Total\s+Maturity\s+Benefit/i.test(joined)) return null;
-  const rows = groupRowsByY(items, 4.5);
-  const hdrIdx = rows.findIndex((r) => r.items.some((i) => /\(A\+C\+E\)/i.test(i.text)));
-  if (hdrIdx === -1 || hdrIdx + 1 >= rows.length) return null;
-  const valRow = rows[hdrIdx + 1];
-  const nums = valRow.items.map((i) => cleanNumber(i.text)).filter((v): v is number => v !== null);
-  if (nums.length >= 7) {
-    return {
-      maturity_booster_myr: nums[0],
-      maturity_total_low_myr: nums[5],
-      maturity_total_high_myr: nums[6],
-    };
+// The scenario headings sometimes share a PDF text run. The printed column
+// letters remain separate, including for the two accounts and their totals.
+export function readMajestikIllustration(
+  reader: Pick<PdfDocumentReader, "readPageItems" | "pageCount">,
+  start: number,
+  missing: string[],
+) {
+  const rows: SurrenderAccounts[] = [];
+  const columns = new Map<string, number>();
+  let previousYear = 0;
+  const maturity: Pick<MajestikMeta, "maturity_booster_myr" | "maturity_total_low_myr" | "maturity_total_high_myr"> = {
+    maturity_booster_myr: null,
+    maturity_total_low_myr: null,
+    maturity_total_high_myr: null,
+  };
+  function value(row: YRow, x: number) {
+    const matches = row.items.filter((t) => Math.abs(t.x - x) < 19 && cleanNumber(t.text) !== null);
+    return matches.length === 1 ? cleanNumber(matches[0].text) : null;
   }
-  return null;
+  for (let p = start; p < reader.pageCount; p++) {
+    const items = reader.readPageItems(p);
+    const lines = groupRowsByY(items, 3.5);
+    const header = lines.find((r) => r.items.some((t) => t.text === "(K)"));
+    if (header) {
+      const names = items.map((t) => t.text).join(" ");
+      if (
+        !/Surrender Value/i.test(names) ||
+        !items.some((t) => t.text === "PIA") ||
+        !items.some((t) => t.text === "PUA")
+      )
+        break;
+      columns.clear();
+      for (const t of header.items) if (/^\([A-N]\)$/.test(t.text)) columns.set(t.text[1], t.x);
+    }
+    if (!["A", "H", "I", "J", "K"].every((k) => columns.has(k))) break;
+    let continued = false;
+    for (const [i, row] of lines.entries()) {
+      const labels = row.items.map((t) => t.text.replace(/\s/g, ""));
+      if (labels.includes("(A+C+E)") && labels.includes("(A+B+D)") && labels.includes("A")) {
+        const next = lines[i + 1];
+        if (
+          next &&
+          items.some((t) => /Total Maturity Benefit/i.test(t.text)) &&
+          items.some((t) => /Maturity Booster/i.test(t.text))
+        ) {
+          const at = (key: string) => value(next, row.items[labels.indexOf(key)].x);
+          maturity.maturity_booster_myr = at("A");
+          maturity.maturity_total_low_myr = at("(A+B+D)");
+          maturity.maturity_total_high_myr = at("(A+C+E)");
+        }
+        return { rows, maturity };
+      }
+      const first = row.items[0];
+      const match = first?.text.match(/^(\d{1,2})\s*\/\s*(\d{1,3})$/);
+      if (!match || Math.abs(first.x - columns.get("A")!) > 18) continue;
+      continued = true;
+      const year = Number(match[1]);
+      const [px, py, ux, uy] = ["H", "I", "J", "K"].map((k) => value(row, columns.get(k)!));
+      if (year !== previousYear + 1) missing.push("Majestik illustration year sequence");
+      previousYear = year;
+      if (px === null || py === null || ux === null || uy === null) {
+        missing.push("Majestik illustration year " + year);
+        continue;
+      }
+      rows.push({ year, piaX: px, piaY: py, puaX: ux, puaY: uy });
+    }
+    if (!continued) break;
+  }
+  return { rows, maturity };
+}
+
+function printedBasicTotal(reader: PdfDocumentReader, basic: number | null, years: number | null) {
+  for (let p = 2; p < reader.pageCount; p++) {
+    for (const t of reader.readPageItems(p)) {
+      const eq = t.text.match(/^RM\s*([\d,.]+)\s*[x×]\s*(\d+)\s*years?\s*=\s*RM\s*([\d,.]+)$/i);
+      if (eq && cleanNumber(eq[1]) === basic && Number(eq[2]) === years) return cleanNumber(eq[3]) ?? undefined;
+    }
+  }
 }
 
 function pickCashValueMilestones(dataRows: CashValueRow[]): CashValueMilestone[] {
@@ -677,7 +740,7 @@ function paymentYears(reader: PdfDocumentReader, plan: string, age: number | "",
         equation &&
         basic &&
         cleanNumber(equation[1]) === basic &&
-        multiply(basic, Number(equation[2])) === cleanNumber(equation[3])
+        (/majestik/i.test(plan) || multiply(basic, Number(equation[2])) === cleanNumber(equation[3]))
       )
         return Number(equation[2]);
       if (!age || !/mega\s*plus/i.test(plan) || !/^Duration:\s*Until the age of/i.test(item.text)) continue;
@@ -778,6 +841,7 @@ export async function parsePdfArrayBuffer(arrayBuffer: ArrayBuffer, filename?: s
     else if (productLine === "conventional" && /Investment/i.test(typeOfPlan)) planTypeLabel = "ILP";
     else if (typeOfPlan) planTypeLabel = typeOfPlan;
 
+    const isMajestik = /majestik/i.test(planName);
     const legendMap = parseNotesLegend(page2Items, page3Items);
     const benefitParsed = parseBenefitTable(page2Items, legendMap, planName);
 
@@ -816,7 +880,7 @@ export async function parsePdfArrayBuffer(arrayBuffer: ArrayBuffer, filename?: s
     let cashProjection: CashValueMilestone[] = [];
     let allCashValues: CashValueRow[] = [];
     let majestikMeta: MajestikMeta | null = null;
-    const maxScan = Math.min(reader.pageCount, 22);
+    const maxScan = isMajestik ? reader.pageCount : Math.min(reader.pageCount, 22);
     const candidatePages: Array<{ p: number; items: PdfTextItem[]; priority: number }> = [];
     for (let p = 2; p < maxScan; p++) {
       const items = reader.readPageItems(p);
@@ -828,6 +892,7 @@ export async function parsePdfArrayBuffer(arrayBuffer: ArrayBuffer, filename?: s
         candidatePages.unshift({ p, items, priority: 1 });
         break;
       }
+      if (isMajestik) continue;
       if (/Table\s*1\s*:/i.test(head) && /Certificate/i.test(head)) {
         candidatePages.push({ p, items, priority: 2 });
       } else if (/Surrender Value/i.test(head) && /Scenario X/i.test(head)) {
@@ -838,6 +903,16 @@ export async function parsePdfArrayBuffer(arrayBuffer: ArrayBuffer, filename?: s
 
     for (const cand of candidatePages) {
       const { p, items } = cand;
+      if (isMajestik) {
+        const { rows, maturity } = readMajestikIllustration(reader, p, missingFields);
+        majestikMeta = {
+          surrender: rows,
+          ...maturity,
+          basic_annual_myr: benefitParsed.basicAnnual ?? 0,
+          basic_total_myr: printedBasicTotal(reader, benefitParsed.basicAnnual, paymentTermYears),
+        };
+        break;
+      }
       const layout = detectCashValueLayout(items);
       const collected = extractCashValueRows(items, layout, ageNum, paymentTermYears, annualResolved);
       if (collected.length > 0) {
@@ -845,15 +920,6 @@ export async function parsePdfArrayBuffer(arrayBuffer: ArrayBuffer, filename?: s
         const maxCont = Math.min(reader.pageCount, p + 4);
         for (let cp = p + 1; cp < maxCont; cp++) {
           const cpItems = reader.readPageItems(cp);
-          if (!majestikMeta) {
-            const mMat = extractMajestikMaturity(cpItems);
-            if (mMat) {
-              majestikMeta = {
-                ...mMat,
-                basic_annual_myr: benefitParsed.basicAnnual ?? 0,
-              };
-            }
-          }
           const cpHead = cpItems
             .slice(0, 15)
             .map((i) => i.text)
@@ -874,22 +940,23 @@ export async function parsePdfArrayBuffer(arrayBuffer: ArrayBuffer, filename?: s
       }
     }
 
-    if (!majestikMeta && /majestik/i.test(planName)) {
-      majestikMeta = {
-        basic_annual_myr: benefitParsed.basicAnnual ?? 0,
-        maturity_booster_myr: null,
-        maturity_total_low_myr: null,
-        maturity_total_high_myr: null,
-      };
-    }
-    if (/majestik/i.test(planName)) {
-      if (!benefitParsed.basicAnnual) missingFields.push("Basic annual contribution");
-      if (!majestikMeta?.maturity_total_high_myr) missingFields.push("Maturity value");
-    }
-    if (majestikMeta) {
-      const boosters = extractMajestikBoosters(reader);
-      if (boosters.ibBands.length > 0) majestikMeta.ib_bands = boosters.ibBands;
-      if (boosters.eebBands.length > 0) majestikMeta.eeb_bands = boosters.eebBands;
+    if (isMajestik) {
+      if (!majestikMeta?.surrender?.length || majestikMeta.surrender.at(-1)?.year !== coverageTermYears)
+        missingFields.push("Basic Plan and Riders illustration");
+      if (!majestikMeta?.basic_total_myr) missingFields.push("Total basic contribution");
+      if (
+        majestikMeta?.maturity_total_high_myr == null ||
+        majestikMeta.maturity_total_low_myr == null ||
+        majestikMeta.maturity_booster_myr == null
+      )
+        missingFields.push("Maturity benefit");
+      if (majestikMeta) {
+        const { ibBands, eebBands } = extractMajestikBoosters(reader);
+        majestikMeta.ib_bands = ibBands;
+        majestikMeta.eeb_bands = eebBands;
+        if (!ibBands.length) missingFields.push("Investment Booster");
+        if (!eebBands.length) missingFields.push("Early Enhancer Bonus");
+      }
     }
 
     // Scan Medical Card PDS pages (pages 4..end) for Annual Limit, Deductible, and exact Medical Rider variant name
@@ -1083,6 +1150,7 @@ export function buildCashValueRowsForYears(options: OptionItem[], selectedYears?
 
   const optYearMaps = opts.map((opt) => {
     const mp = new Map<number, number>();
+    if (opt.plan_theme === "majestik" || opt.majestik_meta) return mp;
     (opt.all_cash_values || []).forEach((r) => {
       if (r && Number.isFinite(Number(r.year))) {
         mp.set(Number(r.year), r.high_scenario_myr);
@@ -1098,6 +1166,7 @@ export function buildCashValueRowsForYears(options: OptionItem[], selectedYears?
   });
 
   const unionYears = new Set<number>();
+  opts.forEach((o) => o.majestik_meta?.surrender?.forEach((r) => unionYears.add(r.year)));
   optYearMaps.forEach((mp) => mp.forEach((_, yr) => unionYears.add(yr)));
   if (unionYears.size === 0) return [];
 
@@ -1108,11 +1177,38 @@ export function buildCashValueRowsForYears(options: OptionItem[], selectedYears?
     yearsToUse = preferred.length >= 2 ? preferred : sortedAvail.slice(0, 3);
   }
 
-  return yearsToUse.map((yr) => ({
-    section: "Projected Cash Value (Scenario Y) (Non-Guaranteed)",
-    label: `Year ${yr} Cash Value`,
-    values: optYearMaps.map((mp) => (mp.has(yr) ? fmtRmSimple(mp.get(yr)) : "")),
-  }));
+  const section = "Projected Cash Value (Scenario Y) (Non-Guaranteed)";
+  const result: MatrixRow[] = [];
+  const amounts = (n: number | null | undefined) => (n === 0 ? "RM0" : fmtRmSimple(n));
+  for (const year of yearsToUse) {
+    if (optYearMaps.some((m) => m.has(year)))
+      result.push({
+        section,
+        label: "Year " + year + " Cash Value",
+        values: optYearMaps.map((m) => amounts(m.get(year))),
+      });
+    const accounts = opts.map((o) => o.majestik_meta?.surrender?.find((r) => r.year === year));
+    if (accounts.some(Boolean)) {
+      for (const [name, key] of [
+        ["PIA", "piaY"],
+        ["PUA", "puaY"],
+      ] as const) {
+        result.push({
+          section,
+          label: "Year " + year + " Surrender Value (" + name + ")",
+          values: accounts.map((a) => amounts(a?.[key])),
+        });
+      }
+    }
+  }
+  if (opts.some((o) => o.majestik_meta?.maturity_total_high_myr != null)) {
+    result.push({
+      section,
+      label: "Total Maturity Benefit (incl. Maturity Booster)",
+      values: opts.map((o) => amounts(o.majestik_meta?.maturity_total_high_myr)),
+    });
+  }
+  return result;
 }
 
 export function buildComparisonMatrix(
@@ -1157,10 +1253,11 @@ export function buildComparisonMatrix(
         anyMajestik && optThemes.every((t) => t === "majestik") ? "Total Basic Contribution" : "Total Contribution",
       values: opts.map((o, idx) => {
         const payYrs = o.payment_term_years || o.coverage_term_years || 0;
-        const ann =
-          optThemes[idx] === "majestik" && o.majestik_meta?.basic_annual_myr
-            ? o.majestik_meta.basic_annual_myr
-            : Number(o.annual_myr) || 0;
+        if (optThemes[idx] === "majestik") {
+          const total = fmtRmSimple(o.majestik_meta?.basic_total_myr);
+          return total && !optThemes.every((t) => t === "majestik") ? total + " (basic only)" : total;
+        }
+        const ann = Number(o.annual_myr) || 0;
         return payYrs && ann ? fmtRmSimple(multiply(ann, payYrs)) : "-";
       }),
     });
@@ -1278,18 +1375,7 @@ export function buildComparisonMatrix(
       values: opts.map((o, idx) => {
         if (optThemes[idx] !== "majestik") return "";
         const bands = o.majestik_meta?.ib_bands || [];
-        if (bands.length > 0) {
-          let total = 0;
-          const lines = bands.map((b) => {
-            const yrs = b.end - b.start + 1;
-            const sub = multiply(b.amount, yrs);
-            total = add(total, sub);
-            return `Yr ${b.start} - ${b.end}: ${fmtRmSimple(b.amount)}/yr x ${yrs} yrs = ${fmtRmSimple(sub)}`;
-          });
-          lines.push(`Total Yearly Boosters = ${fmtRmSimple(total)}`);
-          return lines.join("\n");
-        }
-        return "Yearly cash booster credited every certificate year";
+        return bands.map((b) => "Yr " + b.start + " - " + b.end + ": " + fmtRmSimple(b.amount) + "/yr").join("\n");
       }),
     });
     rows.push({
@@ -1298,12 +1384,7 @@ export function buildComparisonMatrix(
       values: opts.map((o, idx) => {
         if (optThemes[idx] !== "majestik") return "";
         const eebs = o.majestik_meta?.eeb_bands || [];
-        if (eebs.length > 0) {
-          const total = eebs.reduce((acc, e) => add(acc, e.amount), 0);
-          const parts = eebs.map((e) => `Yr ${e.year}: ${fmtRmSimple(e.amount)}`).join(" + ");
-          return `${parts} = ${fmtRmSimple(total)} (Non-Guaranteed)`;
-        }
-        return "5% of Annual Basic Contribution in Yr 1 & Yr 2 (Non-Guaranteed)";
+        return eebs.map((e) => "Yr " + e.year + ": " + fmtRmSimple(e.amount)).join("\n");
       }),
     });
     if (opts.some((o) => o.majestik_meta?.maturity_booster_myr)) {
@@ -1358,34 +1439,27 @@ export function buildComparisonMatrix(
   if (showCashValue !== false) {
     const cvRows = buildCashValueRowsForYears(opts, selectedYears);
     cvRows.forEach((r) => rows.push(r));
-    if (anyMajestik && opts.some((o) => o.majestik_meta?.maturity_total_high_myr)) {
-      rows.push({
-        section: "Projected Cash Value (Scenario Y) (Non-Guaranteed)",
-        label: "Total Maturity Benefit (incl. Maturity Booster)",
-        values: opts.map((o, idx) =>
-          optThemes[idx] === "majestik" && o.majestik_meta?.maturity_total_high_myr
-            ? fmtRmSimple(Math.round(o.majestik_meta.maturity_total_high_myr))
-            : "",
-        ),
-      });
-    }
   }
 
   return rows;
 }
 
+export function sortQuotations(parsedList: ParsedQuotation[]) {
+  return parsedList.slice(0, 5).sort((a, b) => a.sum_covered_myr - b.sum_covered_myr || a.monthly_myr - b.monthly_myr);
+}
+
+export function hasMultiplePlans(options: Pick<OptionItem, "plan_name" | "plan_theme">[]) {
+  return (
+    new Set(
+      options.filter((o) => o.plan_name).map((o) => o.plan_name!.toLowerCase().trim() + "::" + (o.plan_theme ?? "")),
+    ).size > 1
+  );
+}
+
 export function mergeParsedFiles(parsedList: ParsedQuotation[]): ProposalState | null {
   if (!Array.isArray(parsedList) || parsedList.length === 0) return null;
-  const capped = parsedList.slice(0, 5);
-  const sorted = [...capped].sort((a, b) => {
-    const diff = (Number(a.sum_covered_myr) || 0) - (Number(b.sum_covered_myr) || 0);
-    return diff !== 0 ? diff : (Number(a.monthly_myr) || 0) - (Number(b.monthly_myr) || 0);
-  });
-
-  const uniquePlans = new Set(
-    sorted.map((s) => `${(s.plan_name || "").toLowerCase().trim()}::${s.plan_theme}`).filter(Boolean),
-  );
-  const isMultiPlan = uniquePlans.size > 1;
+  const sorted = sortQuotations(parsedList);
+  const isMultiPlan = hasMultiplePlans(sorted);
 
   const presets: Record<number, string[]> = {
     1: ["Option 1 - Recommended"],
@@ -1435,7 +1509,7 @@ export function mergeParsedFiles(parsedList: ParsedQuotation[]): ProposalState |
     if (s.missing_fields.length > 0) {
       warnings.push(`${s.filename}: Missing ${s.missing_fields.join(", ")} (shown as N/A - please verify).`);
     }
-    if (s.all_cash_values.length === 0) {
+    if (!s.majestik_meta?.surrender?.length && s.all_cash_values.length === 0) {
       warnings.push(`${s.filename}: No cash value rows extracted.`);
     }
   });
@@ -1445,7 +1519,9 @@ export function mergeParsedFiles(parsedList: ParsedQuotation[]): ProposalState |
   const recRiders = (primary.riders || []).map((r) =>
     /^Total\s*\(/i.test(r.name) ? { ...r, name: `Total (${recOption.label})` } : { ...r },
   );
-  const showCv = options.some((o) => (o.all_cash_values || o.cash_value_projection || []).length > 0);
+  const showCv = options.some(
+    (o) => o.majestik_meta?.surrender?.length || o.all_cash_values?.length || o.cash_value_projection?.length,
+  );
   const theme: PlanThemeId = isMultiPlan
     ? "multi"
     : primary.plan_theme || detectPlanTheme(primary.plan_name, primary.riders);

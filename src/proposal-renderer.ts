@@ -1,6 +1,6 @@
 import { translate } from "./language";
 import { JPOS_BRAND_ASSETS } from "./brand-assets";
-import { buildComparisonMatrix, detectPlanTheme } from "./mpos-parser";
+import { buildComparisonMatrix, detectPlanTheme, hasMultiplePlans } from "./mpos-parser";
 import type {
   ComplianceFinding,
   ComplianceReport,
@@ -169,24 +169,31 @@ export const ADVISORY_PILLARS = [
   { label: "Child Education", bg: "#E0E7FF", border: "#4338CA" },
 ] as const;
 
-export function isMultiPlanState(state: ProposalState): boolean {
-  if (state.plan_theme === "multi") return true;
-  if (state.is_multi_plan) return true;
-  const opts = Array.isArray(state.options) ? state.options : [];
-  const distinctPlans = new Set(
-    opts
-      .map((o) =>
-        String(o.plan_name || "")
-          .toLowerCase()
-          .trim(),
-      )
-      .filter(Boolean),
-  );
-  return distinctPlans.size > 1;
+export function visiblePlan(state: ProposalState) {
+  const visible = state.options.filter((o) => !o.hidden && o.plan_name);
+  const multi = hasMultiplePlans(visible);
+  const wasMulti =
+    state.is_multi_plan ||
+    state.plan_theme === "multi" ||
+    /^Multi-Plan (Insurance|Takaful) Comparison$/i.test(state.plan_name);
+  const single = visible[0];
+  if (!multi && single && wasMulti)
+    return { is_multi_plan: false, plan_theme: single.plan_theme ?? ("auto" as const), plan_name: single.plan_name! };
+  if (multi)
+    return {
+      is_multi_plan: true,
+      plan_theme: "multi" as const,
+      plan_name: state.product_line === "takaful" ? "Multi-Plan Takaful Comparison" : "Multi-Plan Insurance Comparison",
+    };
+  return { is_multi_plan: false, plan_theme: state.plan_theme, plan_name: state.plan_name };
+}
+
+export function isMultiPlanState(state: ProposalState) {
+  return visiblePlan(state).is_multi_plan;
 }
 
 export function resolvePlanTheme(state: ProposalState): PlanTheme {
-  const explicit = state?.plan_theme;
+  const explicit = visiblePlan(state).plan_theme;
   if (explicit && explicit !== "auto" && PLAN_THEMES[explicit]) {
     return PLAN_THEMES[explicit];
   }
@@ -512,6 +519,7 @@ export function visibleProposal(state: ProposalState): ProposalState {
   const pairs = getVisibleOptionPairs(state);
   return {
     ...state,
+    ...visiblePlan(state),
     options: pairs.map((p) => p.opt),
     matrix_rows: getResolvedMatrixRows(state, state.options).map((row) => ({
       ...row,
@@ -521,13 +529,14 @@ export function visibleProposal(state: ProposalState): ProposalState {
 }
 
 export function buildSummarySheetHtml(state: ProposalState): string {
+  state = visibleProposal(state);
   const terms = getTerminology(state.product_line);
   const isMulti = isMultiPlanState(state);
   const theme = resolvePlanTheme(state);
   const lang: DocLang = String(state.doc_lang || "en").toLowerCase() === "bm" ? "bm" : "en";
   const isBm = lang === "bm";
   const isLandscape = state.orientation === "landscape";
-  const { options, matrix_rows: matrixRows } = visibleProposal(state);
+  const { options, matrix_rows: matrixRows } = state;
   const customFields = (state.custom_fields || []).filter((f) => f && (f.label || f.value));
 
   const profileBits = [
@@ -873,8 +882,8 @@ function detectGapPitch(state: ProposalState, options: OptionItem[]): { en: stri
 export function buildWhatsAppPitches(state: ProposalState) {
   const terms = getTerminology(state.product_line);
   const clientName = sanitizeNoEmDash(state.client_name || "there");
-  const planName = sanitizeNoEmDash(state.plan_name || "Protection");
   state = visibleProposal(state);
+  const planName = sanitizeNoEmDash(state.plan_name || "Protection");
   const options = state.options;
   const slotEn = sanitizeNoEmDash(state.meeting_slot_en || "our upcoming chat");
   const slotBm = sanitizeNoEmDash(state.meeting_slot_bm || "sesi kita nanti");

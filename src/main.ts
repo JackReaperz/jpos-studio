@@ -6,10 +6,10 @@ import { SAMPLE_STATE } from "./sample";
 import { optionsEditor, matrixEditor, notesEditor } from "./editors";
 import { exportPoster, renderPoster } from "./poster";
 import { importBatch } from "./import";
-import { multiply } from "./money";
+import { dailyEstimate, multiply } from "./money";
 import { safeParse } from "valibot";
 import { proposalSchema } from "./model";
-import { buildCashValueRowsForYears, buildComparisonMatrix } from "./mpos-parser";
+import { buildCashValueRowsForYears, buildComparisonMatrix, sortQuotations } from "./mpos-parser";
 import {
   autoFitSheet,
   buildNanoBananaPrompt,
@@ -18,6 +18,7 @@ import {
   exportPdf,
   getTerminology,
   preparePrintRoot,
+  visiblePlan,
 } from "./proposal-renderer";
 import {
   deleteQuoteFromLibrary,
@@ -44,6 +45,7 @@ let previewZoomMode: "width" | "page" = "width";
 let manualZoomMultiplier = 1.0;
 let uploadMode: "replace" | "append" = "replace";
 let loadedParsedQuotes: ParsedQuotation[] = [];
+const sources = new WeakMap<ProposalState["options"][number], ParsedQuotation>();
 let spotlightColIdx: number | null = null;
 let presentPanzoom: PanzoomObject | null = null;
 let autoSaveTimer: number | null = null;
@@ -222,11 +224,24 @@ function scaleSheetToViewport(): void {
 }
 
 function updateSpotlight() {
-  el("present-sheet-host").querySelectorAll<HTMLElement>("[data-col-idx]").forEach((cell) => {
-    const focused = Number(cell.dataset.colIdx) === spotlightColIdx;
-    cell.classList.toggle("is-spotlight-col", focused);
-    cell.classList.toggle("is-dimmed-col", spotlightColIdx !== null && !focused);
-  });
+  const popup = el("present-daily");
+  const selected =
+    spotlightColIdx === null ? undefined : state.options.filter((option) => !option.hidden)[spotlightColIdx];
+  const cost = selected && dailyEstimate(selected.annual_myr);
+  popup.hidden = !cost;
+  popup.dataset.colIdx = String(spotlightColIdx);
+  popup.textContent =
+    cost && selected
+      ? selected.label + (state.doc_lang === "bm" ? " · Anggaran RM" + cost + "/hari" : " · Est. RM" + cost + "/day")
+      : "";
+
+  el("present-sheet-host")
+    .querySelectorAll<HTMLElement>("[data-col-idx]")
+    .forEach((cell) => {
+      const focused = Number(cell.dataset.colIdx) === spotlightColIdx;
+      cell.classList.toggle("is-spotlight-col", focused);
+      cell.classList.toggle("is-dimmed-col", spotlightColIdx !== null && !focused);
+    });
 }
 
 function renderPresentSheet(): void {
@@ -317,18 +332,23 @@ async function handleFiles(fileList: FileList | null) {
     loadedParsedQuotes = result.quotes;
     appendButton.disabled = false;
     state = result.proposal;
+    sortQuotations(result.quotes).forEach((q, i) => sources.set(state.options[i], q));
   } catch (error) {
     if (version === importVersion)
       status.textContent = "Proposal unchanged. " + (error instanceof Error ? error.message : String(error));
     return;
   }
+  showSources();
+  syncInputsFromState();
+}
+
+function showSources() {
   el("file-chips").innerHTML = loadedParsedQuotes
     .map((p) => '<span class="file-chip">' + escHtml(p.filename) + "</span>")
     .join("");
   el("raw-preview-text").textContent = state.raw_preview || "";
   el("raw-drawer").classList.remove("hidden");
-  status.textContent = "Imported " + loadedParsedQuotes.length + " MPOS PDF(s).";
-  syncInputsFromState();
+  el("decode-status").textContent = "Imported " + loadedParsedQuotes.length + " MPOS PDF(s).";
 }
 
 // Upload & Mode Controls
@@ -527,7 +547,7 @@ el("options-list").addEventListener("input", (e) => {
       buildComparisonMatrix(state.options, state.product_line, state.coverage_term, false, null, state.plan_name);
     const prior = derived();
     opt[key] = raw === "" ? "" : Number(raw);
-    if (key === "monthly_myr") {
+    if (key === "monthly_myr" && opt.plan_theme !== "majestik") {
       const m = Number(raw);
       const ann: number | "" = raw === "" || !Number.isFinite(m) ? "" : multiply(raw, 12);
       opt.annual_myr = ann;
@@ -551,6 +571,12 @@ el("options-list").addEventListener("input", (e) => {
   renderPreview();
 });
 
+function syncPlanHeading() {
+  Object.assign(state, visiblePlan(state));
+  el<HTMLInputElement>("f-plan-name").value = state.plan_name;
+  el<HTMLSelectElement>("f-plan-theme").value = state.plan_theme;
+}
+
 el("options-list").addEventListener("click", (e) => {
   const target = e.target as HTMLElement;
   const hideIdx = target.dataset.toggleHide;
@@ -558,6 +584,7 @@ el("options-list").addEventListener("click", (e) => {
     const i = Number(hideIdx);
     if (!state.options[i].hidden && state.options.filter((o) => !o.hidden).length === 1) return;
     state.options[i].hidden = !state.options[i].hidden;
+    syncPlanHeading();
     renderOptionsEditor();
     renderPreview();
     return;
@@ -572,8 +599,25 @@ el("options-list").addEventListener("click", (e) => {
   const delIdx = target.dataset.delOpt;
   if (delIdx !== undefined && state.options.length > 1) {
     const i = Number(delIdx);
-    state.options.splice(i, 1);
-    if (state.options.every((o) => o.hidden)) state.options[0].hidden = false;
+    const [removed] = state.options.splice(i, 1);
+    const source = sources.get(removed);
+    if (source && loadedParsedQuotes.includes(source)) {
+      importVersion++;
+      loadedParsedQuotes = loadedParsedQuotes.filter((q) => q !== source);
+      state.raw_preview = loadedParsedQuotes.map((q) => "=== " + q.filename + " ===\n" + q.raw_preview).join("\n\n");
+      if (loadedParsedQuotes.length) showSources();
+      else clearSources();
+    }
+    if (state.options.every((o) => o.hidden)) {
+      const restored = state.options[0];
+      restored.hidden = false;
+      if (restored.plan_name) {
+        state.plan_name = restored.plan_name;
+        state.plan_theme = restored.plan_theme ?? "auto";
+        state.is_multi_plan = false;
+      }
+    }
+    syncPlanHeading();
     (state.matrix_rows || []).forEach((r) => {
       if (Array.isArray(r.values)) r.values.splice(i, 1);
     });

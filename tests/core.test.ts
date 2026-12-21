@@ -1,6 +1,6 @@
 import { validateBatch } from "../src/import";
 import { describe, expect, it } from "vitest";
-import { buildComparisonMatrix, detectPlanTheme, mergeParsedFiles } from "../src/mpos-parser";
+import { buildCashValueRowsForYears, detectPlanTheme, mergeParsedFiles } from "../src/mpos-parser";
 import { buildWhatsAppPitches, buildSummarySheetHtml, PLAN_THEMES } from "../src/proposal-renderer";
 import { unzipSync, strFromU8 } from "fflate";
 import { wordBlob } from "../src/docx-exporter";
@@ -139,46 +139,33 @@ describe("JPOS Studio Core Regression Suite", () => {
     expect(buildWhatsAppPitches(proposal).en).toContain("Full Refund");
     expect(buildWhatsAppPitches(proposal).bm).not.toContain("RM0");
   });
-  it("renders Majestik Investment Boosters with visual math and zero PIA/PUA jargon", () => {
-    const rows = buildComparisonMatrix(
-      [
-        {
-          label: "Option 1",
-          plan_name: "i-Great Majestik",
-          plan_theme: "majestik",
-          sum_covered_myr: 0,
-          monthly_myr: 531.9,
-          annual_myr: 6382.8,
-          payment_term_years: 10,
-          coverage_term_years: 20,
-          recommended: true,
-          majestik_meta: {
-            basic_annual_myr: 6000,
-            maturity_booster_myr: 18000,
-            maturity_total_low_myr: 67045,
-            maturity_total_high_myr: 91464,
-            ib_bands: [
-              { start: 1, end: 5, amount: 300 },
-              { start: 6, end: 10, amount: 600 },
-              { start: 11, end: 20, amount: 1200 },
-            ],
-            eeb_bands: [
-              { year: 1, amount: 300 },
-              { year: 2, amount: 300 },
-            ],
-          },
-        },
-      ],
-      "takaful",
-      "20 Years (Up to Age 60)",
-      false,
-      null,
-      "i-Great Majestik",
-    );
-    const ibRow = rows.find((r) => /Yearly Cash Payouts/i.test(r.label));
-    expect(ibRow?.values[0]).toContain("Total Yearly Boosters = RM16,500");
-    const allText = rows.map((r) => `${r.label} ${r.values.join(" ")}`).join(" ");
-    expect(allText).not.toMatch(/\bPIA\b|\bPUA\b/);
+  it("displays printed Majestik figures without reconstructing totals or merging the accounts", () => {
+    const q = makeMockQuote({
+      plan_theme: "majestik",
+      plan_name: "i-Great Majestik",
+      majestik_meta: {
+        basic_annual_myr: 6000,
+        basic_total_myr: 55000,
+        maturity_booster_myr: 18000,
+        maturity_total_low_myr: 67045,
+        maturity_total_high_myr: 91464.25,
+        surrender: [{ year: 10, piaX: 1200, piaY: 2500, puaX: 750, puaY: 0 }],
+        ib_bands: [{ start: 1, end: 5, amount: 300 }],
+        eeb_bands: [
+          { year: 1, amount: 300 },
+          { year: 2, amount: 300 },
+        ],
+      },
+    });
+    const state = mergeParsedFiles([q])!;
+    const cell = (label: string) => state.matrix_rows.find((r) => r.label === label)?.values[0];
+    expect(cell("Total Basic Contribution")).toBe("RM55,000");
+    expect(cell("Yearly Cash Payouts (Investment Booster)")).toBe("Yr 1 - 5: RM300/yr");
+    expect(cell("Early Enhancer Bonus (Yr 1 - 2)")).toBe("Yr 1: RM300\nYr 2: RM300");
+    expect(cell("Year 10 Surrender Value (PIA)")).toBe("RM2,500");
+    expect(cell("Year 10 Surrender Value (PUA)")).toBe("RM0");
+    expect(cell("Year 10 Cash Value")).toBeUndefined();
+    expect(buildCashValueRowsForYears(state.options, [10]).at(-1)?.values).toEqual(["RM91,464.25"]);
   });
 
   it("never falls back to Non-Smoker when smoker is blank and generates valid DOCX", async () => {

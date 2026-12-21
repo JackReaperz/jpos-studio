@@ -9,6 +9,6 @@ export function combined(a: number, b: number) {
   return new Decimal(a).plus(b).round().toNumber();
 }
 
-export function add(a: number, b: number) {
-  return new Decimal(a).plus(b).toNumber();
+export function dailyEstimate(annual: number | "") {
+  return annual && annual > 0 ? new Decimal(annual).dividedBy(365).toFixed(2) : "";
 }
