@@ -281,6 +281,17 @@ body.wide-preview .editor-pane {
   color: var(--teal);
 }
 .status-msg { font-size: 12px; color: var(--muted); margin-top: 7px; }
+.parse-warnings {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 166, 35, 0.45);
+  background: rgba(245, 166, 35, 0.1);
+  color: var(--amber);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.parse-warnings:empty { display: none; }
 .raw-drawer { margin-top: 8px; font-size: 12px; color: var(--muted); }
 .raw-drawer pre {
   background: var(--surface-solid);
@@ -419,8 +430,9 @@ body.wide-preview .editor-pane {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   padding-bottom: 10px;
+  padding-right: 4px;
   border-bottom: 1px solid var(--hairline);
   margin-bottom: 12px;
   flex-wrap: wrap;
@@ -428,10 +440,10 @@ body.wide-preview .editor-pane {
 .preview-bar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
-.tabs { display: flex; gap: 14px; }
+.tabs { display: flex; gap: 12px; flex-wrap: wrap; }
 .tab-btn {
   background: transparent;
   border: 0;
@@ -468,7 +480,7 @@ body.wide-preview .editor-pane {
 }
 .sheet-scale-box {
   margin: 0 auto;
-  overflow: hidden;
+  overflow: visible;
   position: relative;
 }
 
@@ -670,16 +682,19 @@ body.wide-preview .editor-pane {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
+  border: 1.5px solid var(--th-border);
   margin-bottom: calc(8px * var(--fit-pad));
 }
 .matrix-table th, .matrix-table td {
-  border: 1.25px solid var(--th-border);
+  border: 1.5px solid var(--th-border);
   padding: calc(6px * var(--fit-pad)) calc(8px * var(--fit-pad));
   text-align: center;
   vertical-align: middle;
   font-size: calc(11.5px * var(--fit-scale));
   color: #0A0A0A;
+  line-height: 1.32;
 }
+.proposal-sheet.cols-1 .matrix-table .feat-th { width: 38%; }
 .proposal-sheet.is-landscape .matrix-table th,
 .proposal-sheet.is-landscape .matrix-table td {
   font-size: calc(12.2px * var(--fit-scale));
@@ -716,6 +731,17 @@ body.wide-preview .editor-pane {
   box-shadow: inset 0 3px 0 #F59E0B;
 }
 .opt-th-top { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.opt-plan-pill {
+  font-family: "JetBrains Mono", monospace;
+  font-size: calc(8px * var(--fit-scale));
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  margin-bottom: 2px;
+}
 .opt-th-lbl {
   font-family: "Manrope", sans-serif;
   font-weight: 700;

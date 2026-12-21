@@ -1,0 +1,1346 @@
+import { openPdfWithOxide, redactNric, type PdfTextItem } from "./pdf-engine";
+import type {
+  CashValueMilestone,
+  CashValueRow,
+  MajestikMeta,
+  MatrixRow,
+  OptionItem,
+  ParsedQuotation,
+  PlanThemeId,
+  ProductLine,
+  ProposalState,
+  RiderItem,
+} from "./types";
+
+export { redactNric };
+
+type SinglePlanTheme = Exclude<PlanThemeId, "auto" | "multi">;
+
+interface YRow {
+  y: number;
+  items: PdfTextItem[];
+}
+
+interface CashValueLayout {
+  mode: "megaplus" | "split_pia_pua" | "standard";
+  allowPlainYear: boolean;
+  annualPaidRange: [number, number];
+  lowX?: number;
+  highX?: number;
+  piaLowX?: number;
+  piaHighX?: number;
+  puaLowX?: number;
+  puaHighX?: number;
+  colTol: number;
+}
+
+export function cleanNumber(str: unknown): number | null {
+  if (str === null || str === undefined) return null;
+  const cleaned = String(str)
+    .replace(/RM/gi, "")
+    .replace(/,/g, "")
+    .replace(/[*^\u2020\u2021\s]+$/g, "")
+    .trim();
+  if (!cleaned || cleaned === "-" || cleaned.toLowerCase() === "n/a") return null;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : null;
+}
+
+function titleCasePhrase(str: string): string {
+  return String(str || "")
+    .trim()
+    .replace(/\b([a-z])([a-z]*)/gi, (_m, first: string, rest: string) => {
+      const word = first + rest;
+      if (/^(?:of|in|at|to|or|and|per|on|for|the|by)$/i.test(word)) return word.toLowerCase();
+      if (/^(?:RM|TPD|CI|TGJ|PA|MY|YR|MTH|PIA|PUA|IB|ANB|ILTP|ILP|PDS|R&B|GE)$/i.test(word)) {
+        return word.toUpperCase();
+      }
+      return first.toUpperCase() + rest.toLowerCase();
+    });
+}
+
+function groupRowsByY(items: PdfTextItem[], tolerance = 4.5): YRow[] {
+  const sorted = [...items].sort((a, b) => (b.y !== a.y ? b.y - a.y : a.x - b.x));
+  const rows: YRow[] = [];
+  for (const item of sorted) {
+    let target: YRow | null = null;
+    for (const row of rows) {
+      if (Math.abs(row.y - item.y) <= tolerance) {
+        target = row;
+        break;
+      }
+    }
+    if (!target) {
+      target = { y: item.y, items: [] };
+      rows.push(target);
+    }
+    target.items.push(item);
+  }
+  for (const row of rows) {
+    row.items.sort((a, b) => a.x - b.x);
+  }
+  return rows;
+}
+
+function getFieldAfterLabel(rows: YRow[], labelRegex: RegExp): string {
+  for (const row of rows) {
+    const idx = row.items.findIndex((it) => labelRegex.test(it.text));
+    if (idx === -1) continue;
+    const labelItem = row.items[idx];
+    const sameItemColon = labelItem.text.match(/:\s*(.+)$/);
+    if (sameItemColon && sameItemColon[1].trim()) {
+      return sameItemColon[1].trim();
+    }
+    const rest = row.items
+      .slice(idx + 1)
+      .filter((it) => it.x < 340 && it.x > labelItem.x)
+      .map((it) => it.text.replace(/^:\s*/, "").trim())
+      .filter(Boolean);
+    if (rest.length > 0) return rest.join(" ").replace(/^:\s*/, "").trim();
+
+    const rightAny = row.items
+      .slice(idx + 1)
+      .map((it) => it.text.replace(/^:\s*/, "").trim())
+      .filter(Boolean);
+    if (rightAny.length > 0) return rightAny[0];
+  }
+  return "";
+}
+
+function getRightColumnField(rows: YRow[], labelRegex: RegExp): string {
+  for (const row of rows) {
+    const idx = row.items.findIndex((it) => labelRegex.test(it.text));
+    if (idx === -1) continue;
+    const labelItem = row.items[idx];
+    const sameColon = labelItem.text.match(/:\s*(.+)$/);
+    if (sameColon && sameColon[1].trim()) return sameColon[1].trim();
+    const rest = row.items
+      .slice(idx + 1)
+      .filter((it) => it.x > labelItem.x)
+      .map((it) => it.text.replace(/^:\s*/, "").trim())
+      .filter(Boolean);
+    if (rest.length > 0) return rest.join(" ").replace(/^:\s*/, "").trim();
+  }
+  return "";
+}
+
+function parseNotesLegend(items: PdfTextItem[], page3Items: PdfTextItem[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  const notesItem = items.find((it) => /^NOTES?:/i.test(it.text));
+  if (notesItem) {
+    const rows = groupRowsByY(
+      items.filter((it) => it.y < notesItem.y && it.y > notesItem.y - 90),
+      4.5
+    );
+    for (const row of rows) {
+      const joined = row.items.map((i) => i.text).join(" ");
+      const m = joined.match(/^([A-Z][A-Z0-9\s-]{1,14}?)\s*:\s*(.+)$/);
+      if (m) {
+        map[m[1].replace(/\s+/g, " ").trim()] = m[2].trim();
+      }
+    }
+  }
+  if (Array.isArray(page3Items) && page3Items.length > 0) {
+    const p3Rows = groupRowsByY(page3Items, 4.5);
+    for (const row of p3Rows) {
+      const joined = row.items.map((i) => i.text).join(" ").trim();
+      if (/^\^|^\*|Subject to terms|PIDM|PRODUCT DISCLOSURE/i.test(joined)) break;
+      const m = joined.match(/^([A-Z][A-Z0-9\s-]{1,14}?)\s*:\s*(.+)$/);
+      if (m) {
+        const key = m[1].replace(/\s+/g, " ").trim();
+        if (!map[key]) map[key] = m[2].trim();
+      }
+    }
+  }
+  return map;
+}
+
+function formatIsoDate(dateStr: string): string {
+  const m = String(dateStr || "").match(/(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+  if (!m) return "";
+  return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+}
+
+export function fmtRmSimple(amount: unknown): string {
+  if (amount === null || amount === undefined || amount === "") return "";
+  if (typeof amount === "string") {
+    const t = amount.trim();
+    if (!t || /^included$/i.test(t) || /^yes$/i.test(t)) return /^included$/i.test(t) ? "Included" : t;
+    const num = cleanNumber(t);
+    if (num === null) return t;
+    return Number.isInteger(num)
+      ? `RM${num.toLocaleString("en-MY")}`
+      : `RM${num.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  const num = Number(amount);
+  if (!Number.isFinite(num) || num <= 0) return "";
+  return Number.isInteger(num)
+    ? `RM${num.toLocaleString("en-MY")}`
+    : `RM${num.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function inRange(item: PdfTextItem, range: [number, number] | null): boolean {
+  return Boolean(range && item.x >= range[0] && item.x < range[1]);
+}
+
+function pickNumericItem(
+  items: PdfTextItem[],
+  range: [number, number] | null,
+  pickRightmost: boolean
+): PdfTextItem | null {
+  if (!range) return null;
+  const matches = items.filter((i) => inRange(i, range) && cleanNumber(i.text) !== null);
+  if (matches.length === 0) return null;
+  return pickRightmost ? matches[matches.length - 1] : matches[0];
+}
+
+function parseBenefitTable(
+  items: PdfTextItem[],
+  legendMap: Record<string, string>,
+  planName: string
+) {
+  const tableHdr = items.find((it) => /BENEFIT\s*TABLE/i.test(it.text));
+  const totalItem = items.find((it) => /^Total\s*\(RM\)/i.test(it.text));
+  if (!tableHdr) {
+    return {
+      riders: [] as RiderItem[],
+      basicSumCovered: null as number | null,
+      basicAnnual: null as number | null,
+      totalMonthly: null as number | null,
+      totalAnnual: null as number | null,
+      coverageTermYears: null as number | null,
+      paymentTermYears: null as number | null,
+    };
+  }
+
+  const basicPlanRow =
+    items.find((it) => it.y < tableHdr.y && /^\d{4}\s*-\s*Basic Plan/i.test(it.text)) ||
+    items.find((it) => it.y < tableHdr.y && it.x < 50 && /^Basic Plan\*?$/i.test(it.text.trim()));
+  const headerBottomY = basicPlanRow ? basicPlanRow.y + 4 : tableHdr.y - 75;
+  const lowerY = totalItem ? totalItem.y - 5 : 40;
+
+  const headerItems = items.filter((it) => it.y < tableHdr.y && it.y > headerBottomY);
+  const payTermHdr = headerItems.find((i) => /Payment\s*Term/i.test(i.text));
+  const covTermHdr = headerItems.find(
+    (i) =>
+      (/^Coverage$/i.test(i.text.trim()) && (!payTermHdr || i.x > payTermHdr.x + 20)) ||
+      (!payTermHdr && /^Term$/i.test(i.text.trim()) && i.x > 110)
+  );
+  const benefitHdr = headerItems.find(
+    (i) => /Benefit\s*Amount|^Benefit$/i.test(i.text.trim()) && (!covTermHdr || i.x > covTermHdr.x + 20)
+  );
+  const annualHdr = headerItems.find((i) => /^Annualised/i.test(i.text.trim()) || /^Annual$/i.test(i.text.trim()));
+  const loadingHdrs = headerItems
+    .filter((i) => /Extra\s+Loading|Extra\s+Mortality|Extra\s+Contribution|^Loading$/i.test(i.text.trim()))
+    .sort((a, b) => a.x - b.x);
+  const monthlyHdr = headerItems.find((i) => /^Monthly/i.test(i.text.trim()));
+
+  const leftColMaxX = payTermHdr
+    ? Math.max(100, payTermHdr.x - 10)
+    : covTermHdr
+      ? Math.max(95, covTermHdr.x - 10)
+      : 125;
+  const payTermRange: [number, number] | null =
+    payTermHdr && covTermHdr ? [leftColMaxX, covTermHdr.x + 12] : null;
+  const covTermRange: [number, number] =
+    covTermHdr && benefitHdr ? [payTermRange ? payTermRange[1] : leftColMaxX, benefitHdr.x + 10] : [125, 172];
+  const benefitAmtRange: [number, number] =
+    benefitHdr && annualHdr ? [covTermRange[1], annualHdr.x - 20] : [172, 235];
+  const annualUpperX =
+    loadingHdrs.length > 0 ? loadingHdrs[0].x - 10 : monthlyHdr ? monthlyHdr.x - 50 : 315;
+  const annualRange: [number, number] = [benefitAmtRange[1], Math.max(benefitAmtRange[1] + 40, annualUpperX)];
+  const monthlyMinX = monthlyHdr
+    ? Math.max(monthlyHdr.x - 15, loadingHdrs.length > 0 ? loadingHdrs[loadingHdrs.length - 1].x + 75 : 0)
+    : 490;
+  const monthlyRange: [number, number] | null = monthlyHdr ? [monthlyMinX, Infinity] : null;
+
+  const tableItems = items.filter((it) => it.y <= headerBottomY && it.y >= lowerY);
+  const rows = groupRowsByY(tableItems, 4.5);
+
+  const pendingLeft: string[] = [];
+  const riders: RiderItem[] = [];
+  let currentSection = "";
+  let totalMonthly: number | null = null;
+  let totalAnnual: number | null = null;
+  let basicSumCovered: number | null = null;
+  let basicAnnual: number | null = null;
+  let coverageTermYears: number | null = null;
+  let paymentTermYears: number | null = null;
+
+  for (const row of rows) {
+    const leftTexts = row.items.filter((i) => i.x < leftColMaxX).map((i) => i.text);
+    const rightItems = row.items.filter((i) => i.x >= leftColMaxX);
+    const leftJoined = leftTexts.join(" ").replace(/\s+/g, " ").trim();
+
+    if (/^Total\s*\(RM\)/i.test(leftJoined)) {
+      const annItem = pickNumericItem(rightItems, annualRange, true);
+      const moItem = pickNumericItem(rightItems, monthlyRange, true);
+      totalAnnual = annItem ? cleanNumber(annItem.text) : null;
+      totalMonthly = moItem ? cleanNumber(moItem.text) : null;
+      continue;
+    }
+
+    if (/^\d{4}\s*-\s*Basic Plan/i.test(leftJoined) || /^Basic Plan\*?$/i.test(leftJoined)) {
+      currentSection = "Basic Plan";
+      pendingLeft.length = 0;
+      continue;
+    }
+    if (/^(?:Unit\s+deduction\s+)?Rider(?:\(s\))?\**$/i.test(leftJoined)) {
+      currentSection = "Rider";
+      pendingLeft.length = 0;
+      continue;
+    }
+
+    if (
+      /Basic Plan and|Annualised|Monthly|Contribution\^|Extra Loading|\(Years\)|\(RM\)|^Tax$|Covered$/i.test(
+        leftJoined
+      ) &&
+      rightItems.every((i) => cleanNumber(i.text) === null)
+    ) {
+      continue;
+    }
+
+    const payTermItem = pickNumericItem(rightItems, payTermRange, false);
+    const covTermItem = pickNumericItem(rightItems, covTermRange, false);
+    const amtItem = pickNumericItem(rightItems, benefitAmtRange, false);
+    const annItem = pickNumericItem(rightItems, annualRange, true);
+    const moItem = pickNumericItem(rightItems, monthlyRange, true);
+
+    const sumCov = amtItem ? cleanNumber(amtItem.text) : null;
+    const ann = annItem ? cleanNumber(annItem.text) : null;
+    const mo = moItem ? cleanNumber(moItem.text) : null;
+    const payTermNum = payTermItem ? cleanNumber(payTermItem.text) : null;
+    const covTermNum = covTermItem ? cleanNumber(covTermItem.text) : null;
+
+    const hasNumericRow = sumCov !== null || ann !== null || mo !== null;
+    if (!hasNumericRow) {
+      if (leftJoined) {
+        if (
+          riders.length > 0 &&
+          (/^(Covered\)|Benefit|\(On Death\))$/i.test(leftJoined) || /^[^()]*\)$/.test(leftJoined))
+        ) {
+          const last = riders[riders.length - 1];
+          if (/Compassionate$/i.test(last.name) && /^Benefit$/i.test(leftJoined)) {
+            last.name = "Compassionate Benefit (On Death)";
+          } else if (!/^Covered\)$/i.test(leftJoined)) {
+            last.name = `${last.name} ${leftJoined}`.replace(/\s+/g, " ").trim();
+          }
+        } else if (!/Additional Accidental Death Benefit/i.test(leftJoined)) {
+          pendingLeft.push(leftJoined);
+        }
+      }
+      continue;
+    }
+
+    let name = [...pendingLeft, leftJoined].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+    pendingLeft.length = 0;
+    name = name
+      .replace(/\s*\(Basic Sum(?:\s*Covered\)?)?/gi, "")
+      .replace(/\s*\(Prevailing Sum(?:\s*Covered\)?)?/gi, "")
+      .replace(/^Covered\)\s*/i, "")
+      .trim();
+
+    for (const [code, fullDesc] of Object.entries(legendMap)) {
+      const normalizedCode = code.replace(/\s+/g, " ");
+      if (name.includes(normalizedCode)) {
+        name = `${name} - ${fullDesc}`;
+        break;
+      }
+    }
+
+    if (currentSection === "Basic Plan" && /Death\/TPD/i.test(name)) {
+      name = `Basic Plan - ${planName || "Basic"} (${name})`;
+    }
+
+    if ((currentSection === "Basic Plan" || /Death\/TPD/i.test(name)) && sumCov && !basicSumCovered) {
+      basicSumCovered = sumCov;
+    }
+    if ((currentSection === "Basic Plan" || /Death\/TPD/i.test(name)) && ann && !basicAnnual) {
+      basicAnnual = ann;
+    }
+    if (payTermNum && !paymentTermYears) {
+      paymentTermYears = payTermNum;
+    }
+    if (covTermNum && !coverageTermYears) {
+      coverageTermYears = covTermNum;
+    }
+
+    const isCompassionate = /Compassionate/i.test(name) && ann === null && mo === null;
+    riders.push({
+      name: name || "Benefit",
+      sum_covered_myr: sumCov !== null ? sumCov : "",
+      monthly_myr: isCompassionate ? "Included" : mo !== null ? mo : "",
+      annual_myr: isCompassionate ? "Included" : ann !== null ? ann : "",
+    });
+  }
+
+  return { riders, basicSumCovered, basicAnnual, totalMonthly, totalAnnual, coverageTermYears, paymentTermYears };
+}
+
+function detectCashValueLayout(items: PdfTextItem[]): CashValueLayout {
+  const fullHeaderText = items.slice(0, 120).map((i) => i.text).join(" ");
+
+  if (
+    /Table\s*1\s*:.*Mega\s*Plus/i.test(fullHeaderText) ||
+    (/Table\s*1\s*:/i.test(fullHeaderText) && /Cash Value/i.test(fullHeaderText))
+  ) {
+    const cashHdr = items.find((it) => it.x > 400 && /^Cash\s*Value$/i.test(it.text.trim()));
+    const deathHdr = items.find(
+      (it) => it.x > 500 && /Death Benefits?/i.test(it.text) && (!cashHdr || it.x > cashHdr.x + 20)
+    );
+    const minX = cashHdr ? cashHdr.x - 35 : 540;
+    const maxX = deathHdr ? deathHdr.x - 8 : 665;
+    const scens = items
+      .filter((it) => it.x >= minX && it.x <= maxX && /^Scenario(?:\s+[XY])?$/i.test(it.text.trim()))
+      .sort((a, b) => a.x - b.x);
+    let lowX = 584;
+    let highX = 633;
+    if (scens.length >= 2) {
+      lowX = scens[0].x + 16;
+      highX = scens[1].x + 16;
+    }
+    const colA = items.find((it) => /^\(a\)$/i.test(it.text.trim()));
+    const annCenter = colA ? colA.x : 72;
+    return {
+      mode: "megaplus",
+      allowPlainYear: true,
+      annualPaidRange: [Math.max(45, annCenter - 25), annCenter + 38],
+      lowX,
+      highX,
+      colTol: 26,
+    };
+  }
+
+  const deathHdr = items.find((it) => /Death\/TPD Benefit|^Guaranteed$/i.test(it.text.trim()) && it.x > 350);
+  const deathBoundaryX = deathHdr ? deathHdr.x : 433;
+  const piaHdr = items.find((it) => /^PIA$/i.test(it.text.trim()) && it.x < deathBoundaryX);
+  const puaHdr = items.find((it) => /^PUA$/i.test(it.text.trim()) && it.x < deathBoundaryX);
+
+  const scenarios = items
+    .filter((it) => it.x < deathBoundaryX - 10 && /^Scenario(?:\s+[XY])?$/i.test(it.text.trim()))
+    .sort((a, b) => (a.x !== b.x ? a.x - b.x : b.y - a.y));
+
+  const colB = items.find((it) => /^\(B\)$/i.test(it.text.trim()));
+  const annualCenter = colB ? colB.x : 85;
+
+  if (piaHdr && puaHdr && scenarios.length >= 4) {
+    const last4 = scenarios.slice(-4);
+    return {
+      mode: "split_pia_pua",
+      allowPlainYear: false,
+      annualPaidRange: [Math.max(48, annualCenter - 25), annualCenter + 35],
+      piaLowX: last4[0].x + 18,
+      piaHighX: last4[1].x + 18,
+      puaLowX: last4[2].x + 18,
+      puaHighX: last4[3].x + 18,
+      colTol: 28,
+    };
+  }
+
+  let lowX = 365;
+  let highX = 405;
+  if (scenarios.length >= 2) {
+    const sLow = scenarios[scenarios.length - 2];
+    const sHigh = scenarios[scenarios.length - 1];
+    lowX = sLow.x + 18;
+    highX = sHigh.x + 18;
+  }
+
+  return {
+    mode: "standard",
+    allowPlainYear: false,
+    annualPaidRange: [Math.max(48, annualCenter - 25), annualCenter + 35],
+    lowX,
+    highX,
+    colTol: 34,
+  };
+}
+
+function pickClosestNumeric(
+  rowItems: PdfTextItem[],
+  targetX: number,
+  colTol: number,
+  minX?: number
+): { x: number; val: number } | null {
+  let best: { x: number; val: number } | null = null;
+  let bestDist = Infinity;
+  for (const it of rowItems) {
+    if (minX !== undefined && it.x <= minX) continue;
+    const val = cleanNumber(it.text);
+    if (val === null) continue;
+    const dist = Math.abs(it.x - targetX);
+    if (dist <= colTol && dist < bestDist) {
+      bestDist = dist;
+      best = { x: it.x, val };
+    }
+  }
+  return best;
+}
+
+function extractCashValueRows(
+  items: PdfTextItem[],
+  layout: CashValueLayout,
+  ageNum: number | "",
+  paymentTermYears: number | null,
+  baseAnnual: number
+): CashValueRow[] {
+  const rows = groupRowsByY(items, 3.5);
+  const dataRows: CashValueRow[] = [];
+  for (const row of rows) {
+    const first = row.items[0];
+    if (!first) continue;
+    let year: number | null = null;
+    let age = 0;
+    const ym = first.text.match(/^(\d{1,2})\s*\/\s*(\d{1,3})$/);
+    if (ym) {
+      year = Number(ym[1]);
+      age = Number(ym[2]);
+    } else if (layout.allowPlainYear && first.x < 55 && /^(\d{1,2})$/.test(first.text.trim())) {
+      year = Number(first.text.trim());
+      age = ageNum ? Number(ageNum) + year : 0;
+    } else {
+      continue;
+    }
+
+    const annualPaidItem = pickNumericItem(row.items, layout.annualPaidRange, false);
+    const annualPaid = annualPaidItem ? cleanNumber(annualPaidItem.text) : null;
+    const effectiveAnnual = annualPaid && annualPaid > 0 ? annualPaid : baseAnnual || 0;
+    const paidYears = paymentTermYears ? Math.min(year, paymentTermYears) : year;
+    const totalPaid =
+      annualPaid !== null && annualPaid > 0
+        ? Math.round(paidYears * annualPaid * 100) / 100
+        : effectiveAnnual > 0
+          ? Math.round(paidYears * effectiveAnnual * 100) / 100
+          : 0;
+
+    if (layout.mode === "split_pia_pua") {
+      const piaL = pickClosestNumeric(row.items, layout.piaLowX || 0, layout.colTol);
+      const piaH = pickClosestNumeric(row.items, layout.piaHighX || 0, layout.colTol, piaL ? piaL.x + 8 : undefined);
+      const puaL = pickClosestNumeric(row.items, layout.puaLowX || 0, layout.colTol, piaH ? piaH.x + 8 : undefined);
+      const puaH = pickClosestNumeric(row.items, layout.puaHighX || 0, layout.colTol, puaL ? puaL.x + 8 : undefined);
+      if (piaL !== null && piaH !== null) {
+        dataRows.push({
+          year,
+          age,
+          total_paid_myr: totalPaid,
+          low_scenario_myr: Math.round(piaL.val + (puaL ? puaL.val : 0)),
+          high_scenario_myr: Math.round(piaH.val + (puaH ? puaH.val : 0)),
+          pia_high_myr: piaH.val,
+          pua_high_myr: puaH ? puaH.val : 0,
+        });
+      }
+      continue;
+    }
+
+    const lowItem = pickClosestNumeric(row.items, layout.lowX || 0, layout.colTol);
+    const highItem = pickClosestNumeric(
+      row.items,
+      layout.highX || 0,
+      layout.colTol,
+      lowItem ? lowItem.x + 10 : undefined
+    );
+
+    if (lowItem !== null && highItem !== null) {
+      dataRows.push({
+        year,
+        age,
+        total_paid_myr: totalPaid,
+        low_scenario_myr: lowItem.val,
+        high_scenario_myr: highItem.val,
+      });
+    }
+  }
+  return dataRows;
+}
+
+function extractMajestikMaturity(items: PdfTextItem[]): Omit<MajestikMeta, "basic_annual_myr"> | null {
+  const joined = items.map((i) => i.text).join(" ");
+  if (!/Maturity\s+Booster/i.test(joined) || !/Total\s+Maturity\s+Benefit/i.test(joined)) return null;
+  const rows = groupRowsByY(items, 4.5);
+  const hdrIdx = rows.findIndex((r) => r.items.some((i) => /\(A\+C\+E\)/i.test(i.text)));
+  if (hdrIdx === -1 || hdrIdx + 1 >= rows.length) return null;
+  const valRow = rows[hdrIdx + 1];
+  const nums = valRow.items.map((i) => cleanNumber(i.text)).filter((v): v is number => v !== null);
+  if (nums.length >= 7) {
+    return {
+      maturity_booster_myr: nums[0],
+      maturity_total_low_myr: nums[5],
+      maturity_total_high_myr: nums[6],
+    };
+  }
+  return null;
+}
+
+function pickCashValueMilestones(dataRows: CashValueRow[]): CashValueMilestone[] {
+  if (!Array.isArray(dataRows) || dataRows.length === 0) return [];
+  const wantedYears = new Set([5, 10, 20, 30]);
+  const finalRow = dataRows[dataRows.length - 1];
+  const picked: CashValueMilestone[] = [];
+  for (const r of dataRows) {
+    if (wantedYears.has(r.year) || r === finalRow) {
+      const isFinal = r === finalRow;
+      picked.push({
+        milestone: isFinal ? `Year ${r.year} (Age ${r.age} Maturity)` : `Year ${r.year} (Age ${r.age})`,
+        total_paid_myr: r.total_paid_myr,
+        low_scenario_myr: r.low_scenario_myr,
+        high_scenario_myr: r.high_scenario_myr,
+      });
+    }
+  }
+  return picked.slice(0, 6);
+}
+
+export function detectPlanTheme(planName?: string, riders?: RiderItem[]): SinglePlanTheme {
+  const p = String(planName || "").toLowerCase();
+  const riderStr = (Array.isArray(riders) ? riders : [])
+    .map((r) => String(r && r.name ? r.name : ""))
+    .join(" ")
+    .toLowerCase();
+  if (/chinta/i.test(p)) return "chinta";
+  if (/mega\s*plus/i.test(p)) return "megaplus";
+  if (/nova/i.test(p)) return "nova";
+  if (/majestik/i.test(p)) return "majestik";
+  if (/signature/i.test(p) || /signature/i.test(riderStr)) return "signature";
+  if (/evolusi|\bmevo\b/i.test(p) || /evolusi|\bmevo\b/i.test(riderStr)) return "evolusi";
+  return "shield";
+}
+
+function formatDeductibleClean(rawText: string, theme: SinglePlanTheme): string {
+  const txt = String(rawText || "");
+  if (/\b(?:zero|no)\s+deductible\b/i.test(txt)) return "Zero Deductible";
+
+  // Check for TGJ vs Non-TGJ dual deductible (common on i-Medi Signature)
+  const tgjMatch = txt.match(/RM\s*([\d,]+)[^.\n]{0,40}?(?:TGJ|The\s+Great\s+Journey)/i);
+  const nonTgjMatch = txt.match(/RM\s*([\d,]+)[^.\n]{0,40}?Non[-\s]?TGJ/i);
+  if (tgjMatch && nonTgjMatch) {
+    return `RM${tgjMatch[1]} @ TGJ Hospital\nRM${nonTgjMatch[1]} @ Non-TGJ Hospital`;
+  }
+
+  const dedMatch = txt.match(
+    /RM\s*([\d,]+)\s*deductible(?:\s+per\s+(certificate\s+year|policy\s+year|disability|annum))?/i
+  );
+  if (dedMatch) {
+    const per = dedMatch[2] ? ` / ${titleCasePhrase(dedMatch[2])}` : "";
+    if (theme === "signature" && dedMatch[1] === "1,000") {
+      return `RM500 @ TGJ Hospital\nRM1,000 @ Non-TGJ Hospital`;
+    }
+    return `RM${dedMatch[1]}${per}`;
+  }
+  return "";
+}
+
+export async function parsePdfArrayBuffer(
+  arrayBuffer: ArrayBuffer,
+  filename?: string
+): Promise<ParsedQuotation> {
+  const reader = await openPdfWithOxide(arrayBuffer);
+  try {
+    if (reader.pageCount === 0) {
+      throw new Error(`No PDF pages found in ${filename || "file"}.`);
+    }
+
+    const page1Items = reader.readPageItems(0);
+    const page2Items = reader.readPageItems(1);
+    const page3Items = reader.readPageItems(2);
+    const p1Text = page1Items.map((i) => i.text).join("\n");
+    const p2Text = page2Items.map((i) => i.text).join("\n");
+    const combinedIntro = `${p1Text}\n${p2Text}`;
+
+    const isConventional = /Great Eastern Life/i.test(combinedIntro) && !/Great Eastern Takaful/i.test(combinedIntro);
+    const productLine: ProductLine = isConventional ? "conventional" : "takaful";
+
+    const p2Rows = groupRowsByY(page2Items, 4.5);
+    const rawPlan = getFieldAfterLabel(p2Rows, /^Product Name/i);
+    const planName =
+      rawPlan.replace(/^\d{4}\s+/, "").trim() ||
+      (p1Text.match(/Plan Name\s*:?\s*(.+)/i)?.[1] || "").trim();
+    const typeOfPlan = getFieldAfterLabel(p2Rows, /^Type Of Plan/i);
+    const paymentMode = getRightColumnField(p2Rows, /^(Contribution|Premium) Mode/i);
+    const clientName = getFieldAfterLabel(p2Rows, /^Name$/i);
+    const gender = getFieldAfterLabel(p2Rows, /^Gender/i);
+    const ageStr = getFieldAfterLabel(p2Rows, /^Age Next Birthday/i);
+    const ageNum: number | "" = Number(ageStr) || "";
+    const smoker = getFieldAfterLabel(p2Rows, /^Smoker/i);
+    const occRaw = getFieldAfterLabel(p2Rows, /^Occupation Class/i);
+    const occClass = occRaw ? (/class/i.test(occRaw) ? titleCasePhrase(occRaw) : `Class ${occRaw}`) : "";
+
+    let dateRaw = "";
+    const dateItem =
+      page2Items.find((i) => /:\s*\d{1,2}\/\d{1,2}\/\d{4}/.test(i.text)) ||
+      page1Items.find((i) => /DATE PREPARED:\s*\d{1,2}\/\d{1,2}\/\d{4}/i.test(i.text));
+    if (dateItem) dateRaw = dateItem.text;
+    const illustrationDate = formatIsoDate(dateRaw);
+
+    const missingFields: string[] = [];
+    if (!planName) missingFields.push("Plan Name");
+    if (!clientName) missingFields.push("Client Name");
+    if (!ageNum) missingFields.push("Age (ANB)");
+    if (!gender) missingFields.push("Gender");
+    if (!smoker) missingFields.push("Smoker Status");
+    if (!occClass) missingFields.push("Occupation Class");
+    if (!paymentMode) missingFields.push("Payment Mode");
+
+    let planTypeLabel = "ILTP";
+    if (/Term Takaful/i.test(typeOfPlan)) planTypeLabel = "Term Takaful PIA";
+    else if (productLine === "conventional" && /Investment/i.test(typeOfPlan)) planTypeLabel = "ILP";
+    else if (typeOfPlan) planTypeLabel = typeOfPlan;
+
+    const legendMap = parseNotesLegend(page2Items, page3Items);
+    const benefitParsed = parseBenefitTable(page2Items, legendMap, planName);
+
+    const certTermRaw = getRightColumnField(p2Rows, /^Term\s+of\s+Certificate/i);
+    const certTermNum = cleanNumber(certTermRaw);
+    const coverageTermYears = benefitParsed.coverageTermYears || certTermNum || null;
+    const paymentTermYears = benefitParsed.paymentTermYears || null;
+
+    let monthlyResolved = benefitParsed.totalMonthly || 0;
+    const annualResolved =
+      benefitParsed.totalAnnual || (monthlyResolved > 0 ? Math.round(monthlyResolved * 12 * 100) / 100 : 0);
+    if (monthlyResolved === 0 && annualResolved > 0) {
+      monthlyResolved = Math.round((annualResolved / 12) * 100) / 100;
+    }
+
+    let coverageTerm = "";
+    if (coverageTermYears) {
+      if (ageNum) {
+        const endAge = Number(ageNum) + coverageTermYears;
+        coverageTerm = `${coverageTermYears} Years (Up to Age ${endAge})`;
+      } else {
+        coverageTerm = `${coverageTermYears} Years`;
+      }
+    }
+
+    const modeLabel = paymentMode ? titleCasePhrase(paymentMode) : "";
+    const paymentTermText =
+      paymentTermYears && coverageTermYears && paymentTermYears !== coverageTermYears
+        ? modeLabel
+          ? `${paymentTermYears}-Year Pay (${modeLabel})`
+          : `${paymentTermYears}-Year Pay`
+        : modeLabel
+          ? `Regular ${modeLabel}`
+          : "";
+
+    // Scan pages 3..22 for Summary Marketing Illustration Table (Basic + Riders) first, then Mega Plus Table 1
+    let cashProjection: CashValueMilestone[] = [];
+    let allCashValues: CashValueRow[] = [];
+    let majestikMeta: MajestikMeta | null = null;
+    const maxScan = Math.min(reader.pageCount, 22);
+    const candidatePages: Array<{ p: number; items: PdfTextItem[]; priority: number }> = [];
+    for (let p = 2; p < maxScan; p++) {
+      const items = reader.readPageItems(p);
+      const head = items.slice(0, 35).map((i) => i.text).join(" ");
+      if (/SUMMARY MARKETING ILLUSTRATION TABLE OF BASIC PLAN AND RIDERS/i.test(head)) {
+        candidatePages.unshift({ p, items, priority: 1 });
+        break;
+      }
+      if (/Table\s*1\s*:/i.test(head) && /Certificate/i.test(head)) {
+        candidatePages.push({ p, items, priority: 2 });
+      } else if (/Surrender Value/i.test(head) && /Scenario X/i.test(head)) {
+        candidatePages.push({ p, items, priority: 3 });
+      }
+    }
+    candidatePages.sort((a, b) => a.priority - b.priority);
+
+    for (const cand of candidatePages) {
+      const { p, items } = cand;
+      const layout = detectCashValueLayout(items);
+      const collected = extractCashValueRows(items, layout, ageNum, paymentTermYears, annualResolved);
+      if (collected.length > 0) {
+        const seenYears = new Set(collected.map((r) => r.year));
+        const maxCont = Math.min(reader.pageCount, p + 4);
+        for (let cp = p + 1; cp < maxCont; cp++) {
+          const cpItems = reader.readPageItems(cp);
+          if (!majestikMeta) {
+            const mMat = extractMajestikMaturity(cpItems);
+            if (mMat) {
+              majestikMeta = {
+                ...mMat,
+                basic_annual_myr: benefitParsed.basicAnnual || annualResolved || 0,
+              };
+            }
+          }
+          const cpHead = cpItems.slice(0, 15).map((i) => i.text).join(" ");
+          if (/PRODUCT DISCLOSURE SHEET|BENEFIT TABLE/i.test(cpHead)) break;
+          const moreRows = extractCashValueRows(cpItems, layout, ageNum, paymentTermYears, annualResolved);
+          if (moreRows.length === 0) break;
+          for (const mr of moreRows) {
+            if (!seenYears.has(mr.year)) {
+              seenYears.add(mr.year);
+              collected.push(mr);
+            }
+          }
+        }
+        allCashValues = collected;
+        cashProjection = pickCashValueMilestones(collected);
+        break;
+      }
+    }
+
+    if (!majestikMeta && /majestik/i.test(planName)) {
+      majestikMeta = {
+        basic_annual_myr: benefitParsed.basicAnnual || annualResolved || 0,
+        maturity_booster_myr: null,
+        maturity_total_low_myr: null,
+        maturity_total_high_myr: null,
+      };
+    }
+
+    const planTheme = detectPlanTheme(planName, benefitParsed.riders);
+
+    // Scan Medical Card PDS pages (pages 4..end) for Annual Limit and Deductible if a medical rider is present
+    let medicalAnnualLimit = "";
+    let medicalDeductible = "";
+    const hasMedicalRider = benefitParsed.riders.some((r) =>
+      /i-?medi|medishield|mevo|evolusi|signature|medical card/i.test(r.name)
+    );
+    if (hasMedicalRider) {
+      for (let p = 3; p < reader.pageCount; p++) {
+        const pItems = reader.readPageItems(p);
+        const fullTxt = pItems.map((i) => i.text).join("\n");
+        if (!medicalAnnualLimit) {
+          const alMatch = fullTxt.match(/Overall\s+Annual\s+Limit\s*:\s*RM\s*([\d,]+)/i);
+          if (alMatch) medicalAnnualLimit = `RM${alMatch[1]}`;
+        }
+        if (!medicalDeductible) {
+          const recHdr = pItems.find((i) => /^Recommended\s+Product$/i.test(i.text.trim()));
+          const colItems = recHdr
+            ? pItems.filter((i) => i.x >= Math.max(95, recHdr.x - 30) && i.x < recHdr.x + 130)
+            : pItems;
+          const colTxt = colItems.map((i) => i.text).join(" ");
+          medicalDeductible = formatDeductibleClean(colTxt, planTheme);
+        }
+        if (medicalAnnualLimit && medicalDeductible) break;
+      }
+      if (!medicalDeductible) missingFields.push("Medical Deductible");
+    }
+
+    const ridersWithTotal: RiderItem[] = [...benefitParsed.riders];
+    if (monthlyResolved > 0 || annualResolved > 0) {
+      ridersWithTotal.push({
+        name: `Total (${planName || "Plan"})`,
+        sum_covered_myr: benefitParsed.basicSumCovered || "",
+        monthly_myr: monthlyResolved || "",
+        annual_myr: annualResolved || "",
+      });
+    }
+
+    const highlights: string[] = [];
+    if (benefitParsed.basicSumCovered) {
+      highlights.push(`RM${Number(benefitParsed.basicSumCovered).toLocaleString("en-MY")} Basic Protection`);
+    } else if (/majestik/i.test(planName)) {
+      highlights.push("Prevailing Sum Covered (105% Paid less IB)");
+    }
+    for (const r of benefitParsed.riders) {
+      if (/Compassionate/i.test(r.name)) {
+        highlights.push(`RM${Number(r.sum_covered_myr || 2000).toLocaleString("en-MY")} Compassionate Benefit`);
+      } else if (/T ALCI|T LCI|Lifetime Critical/i.test(r.name) && !/Early/i.test(r.name)) {
+        highlights.push(
+          `RM${Number(r.sum_covered_myr || benefitParsed.basicSumCovered || 0).toLocaleString("en-MY")} Lifetime Critical Illness`
+        );
+      } else if (/T ELCI|Early Lifetime/i.test(r.name)) {
+        highlights.push(
+          `RM${Number(r.sum_covered_myr || benefitParsed.basicSumCovered || 0).toLocaleString("en-MY")} Early-Stage CI (Multi-Claim)`
+        );
+      } else if (/\bT\s*P(?:CI|P)\b|\bIL\s*PDD\b|Provider|Waiver|Payor/i.test(r.name)) {
+        highlights.push("Waiver of Contribution Included");
+      } else if (/i-?medi|mevo|evolusi|signature|medical card/i.test(r.name)) {
+        const rb = Number(r.sum_covered_myr)
+          ? `RM${Number(r.sum_covered_myr).toLocaleString("en-MY")}/day R&B`
+          : "Medical Card";
+        highlights.push(medicalAnnualLimit ? `${rb} (${medicalAnnualLimit}/yr)` : rb);
+      }
+    }
+    if (coverageTerm) highlights.push(`Coverage: ${coverageTerm}`);
+
+    return {
+      filename: filename || "mpos.pdf",
+      client_name: clientName,
+      age: ageNum,
+      gender,
+      smoker,
+      occupation_class: occClass,
+      product_line: productLine,
+      plan_name: planName,
+      plan_theme: planTheme,
+      plan_type_label: planTypeLabel,
+      payment_term: paymentTermText,
+      payment_term_years: paymentTermYears,
+      coverage_term: coverageTerm,
+      coverage_term_years: coverageTermYears,
+      illustration_date: illustrationDate,
+      sum_covered_myr: benefitParsed.basicSumCovered || 0,
+      monthly_myr: monthlyResolved,
+      annual_myr: annualResolved,
+      medical_annual_limit: medicalAnnualLimit,
+      medical_deductible: medicalDeductible,
+      majestik_meta: majestikMeta,
+      highlights: highlights.slice(0, 4),
+      riders: ridersWithTotal,
+      cash_value_projection: cashProjection,
+      all_cash_values: allCashValues,
+      missing_fields: missingFields,
+      raw_preview: `--- PAGE 1 ---\n${p1Text}\n\n--- PAGE 2 ---\n${p2Text}`,
+    };
+  } finally {
+    reader.close();
+  }
+}
+
+function simplifyRiderDisplayName(rawName: string): string {
+  let s = String(rawName || "Benefit").trim();
+  const dashParts = s.split(/\s+-\s+/);
+  if (dashParts.length >= 2 && /^(?:J\d+\s+)?T\s+[A-Z0-9]+$/i.test(dashParts[0].trim())) {
+    s = dashParts.slice(1).join(" - ").trim();
+  }
+  s = s
+    .replace(/^J\d+\s+/i, "")
+    .replace(/^T\s+[A-Z0-9]+\s*-\s*/i, "")
+    .replace(/\bBenefit\s+Term\s+Rider\b/gi, "")
+    .replace(/\bTerm\s+Rider\b/gi, "")
+    .replace(/\bRider\b/gi, "")
+    .replace(/^i-(?!Medi|Great)/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return s || "Benefit";
+}
+
+function classifyRiderBucket(name: string, isConv: boolean): { key: string; label: string } | null {
+  const n = String(name || "").toLowerCase();
+  if (/^total\b|^basic plan\b/i.test(n)) return null;
+  if (/early\s+lifetime|\bt\s*elci\b|early\s+critical/i.test(n)) {
+    return { key: "early_ci", label: "Early Critical Illness (Multi-Claim)" };
+  }
+  if (/\bt\s*p(?:ci|p)\b|\bil\s*pdd\b|provider\s*(?:plus|critical|on\s*dd)|i-?provider|waiver|contributor|payor/i.test(n)) {
+    return {
+      key: "waiver",
+      label: isConv ? "Waiver of Premium (CI / TPD)" : "Waiver of Contribution (CI / TPD)",
+    };
+  }
+  if (/additional\s+lifetime|\bt\s*alci\b|lifetime\s+critical|\bt\s*lci\b|critical\s+illness/i.test(n)) {
+    const isNonAccel = /additional\s+lifetime|\bt\s*alci\b/i.test(n);
+    return {
+      key: "ci_50",
+      label: isNonAccel
+        ? "Critical Illness (50 Illnesses, Non-Accelerating)"
+        : "Critical Illness Coverage (50 Illnesses)",
+    };
+  }
+  if (/i-?medi|medishield|\bt\s*mevo|\bmevo\d*|evolusi|signature|medical card/i.test(n)) {
+    return { key: "medical_card", label: "Room & Board" };
+  }
+  if (/\bt\s*hb\b|hospitali[sz]ation\s+benefit|hospital\s+cash/i.test(n)) {
+    return { key: "hospital_cash", label: "Hospital Cash Allowance" };
+  }
+  if (/\bt\s*cabx?\b|comprehensive\s+accident|accident\s+benefit/i.test(n)) {
+    return { key: "accident", label: "Accident Protection (PA)" };
+  }
+  if (/nova\s*saver|i-?saver|\bt\s*saver\b/i.test(n)) {
+    return {
+      key: "saver",
+      label: /nova\s*saver/i.test(n) ? "Nova Saver (Investment Rider)" : "Saver Rider",
+    };
+  }
+  if (/compassionate|khairat/i.test(n)) {
+    return {
+      key: "khairat",
+      label: isConv ? "Compassionate Death Benefit" : "Khairat Kematian / Compassionate",
+    };
+  }
+  const clean = simplifyRiderDisplayName(name);
+  return { key: `extra:${clean.toLowerCase()}`, label: clean };
+}
+
+export function buildCashValueRowsForYears(options: OptionItem[], selectedYears?: number[] | null): MatrixRow[] {
+  const opts = Array.isArray(options) ? options.slice(0, 5) : [];
+  if (opts.length === 0) return [];
+
+  const cleanYears = (Array.isArray(selectedYears) ? selectedYears : [])
+    .map((y) => Number(y))
+    .filter((y) => Number.isFinite(y) && y > 0 && y <= 100);
+
+  const optYearMaps = opts.map((opt) => {
+    const mp = new Map<number, number>();
+    (opt.all_cash_values || []).forEach((r) => {
+      if (r && Number.isFinite(Number(r.year))) {
+        mp.set(Number(r.year), r.high_scenario_myr);
+      }
+    });
+    (opt.cash_value_projection || []).forEach((cv) => {
+      const ym = String(cv.milestone || "").match(/Year\s+(\d+)/i);
+      if (ym && !mp.has(Number(ym[1]))) {
+        mp.set(Number(ym[1]), cv.high_scenario_myr);
+      }
+    });
+    return mp;
+  });
+
+  const unionYears = new Set<number>();
+  optYearMaps.forEach((mp) => mp.forEach((_, yr) => unionYears.add(yr)));
+  if (unionYears.size === 0) return [];
+
+  let yearsToUse = cleanYears;
+  if (yearsToUse.length === 0) {
+    const sortedAvail = Array.from(unionYears).sort((a, b) => a - b);
+    const preferred = [10, 20, 30].filter((y) => unionYears.has(y));
+    yearsToUse = preferred.length >= 2 ? preferred : sortedAvail.slice(0, 3);
+  }
+
+  return yearsToUse.map((yr) => ({
+    section: "Projected Cash Value @ 5% p.a. (Non-Guaranteed)",
+    label: `Year ${yr} Cash Value`,
+    values: optYearMaps.map((mp) => (mp.has(yr) ? fmtRmSimple(mp.get(yr)) : "")),
+  }));
+}
+
+export function buildComparisonMatrix(
+  options: OptionItem[],
+  productLine?: ProductLine,
+  coverageTerm?: string,
+  showCashValue?: boolean,
+  selectedYears?: number[] | null,
+  planName?: string
+): MatrixRow[] {
+  const opts = Array.isArray(options) ? options.slice(0, 5) : [];
+  const n = opts.length;
+  if (n === 0) return [];
+  const isConv = String(productLine || "takaful").toLowerCase() === "conventional";
+
+  // Determine each column's individual plan theme accurately (crucial for multi-plan comparisons!)
+  const optThemes: SinglePlanTheme[] = opts.map(
+    (o) => o.plan_theme || detectPlanTheme(o.plan_name || planName, o.riders)
+  );
+  const anyMajestik = optThemes.includes("majestik");
+  const anyMegaPlus = optThemes.includes("megaplus");
+  const anyNovaOrChinta = optThemes.some((t) => t === "nova" || t === "chinta");
+  const anyEvoMedical = optThemes.some((t) => t === "signature" || t === "evolusi" || t === "shield");
+  const hasLimitedPay = opts.some(
+    (o) => o.payment_term_years && o.coverage_term_years && o.payment_term_years !== o.coverage_term_years
+  );
+  const rows: MatrixRow[] = [];
+
+  // 1. Plan Overview rows
+  if (anyMajestik || anyMegaPlus || anyNovaOrChinta || hasLimitedPay) {
+    rows.push({
+      section: "Plan Overview",
+      label: "Term of Contribution",
+      values: opts.map((o) => {
+        if (o.payment_term_years) return `${o.payment_term_years} Years`;
+        if (o.coverage_term_years) return `${o.coverage_term_years} Years`;
+        return o.payment_term || "-";
+      }),
+    });
+    rows.push({
+      section: "Plan Overview",
+      label: anyMajestik && optThemes.every((t) => t === "majestik") ? "Total Basic Contribution" : "Total Contribution",
+      values: opts.map((o, idx) => {
+        const payYrs = o.payment_term_years || o.coverage_term_years || 0;
+        const ann =
+          optThemes[idx] === "majestik" && o.majestik_meta?.basic_annual_myr
+            ? o.majestik_meta.basic_annual_myr
+            : Number(o.annual_myr) || 0;
+        return payYrs && ann ? fmtRmSimple(Math.round(payYrs * ann)) : "-";
+      }),
+    });
+  }
+
+  rows.push({
+    section: "Plan Overview",
+    label: "Plan Maturity Age",
+    values: opts.map((o, idx) => {
+      const ct = o.coverage_term || coverageTerm || "";
+      if (!ct) return "-";
+      const t = optThemes[idx];
+      if ((t === "signature" || t === "evolusi" || t === "shield" || t === "nova" || t === "chinta") && /Age\s*(70|80)\b/i.test(ct) && !/Auto/i.test(ct)) {
+        return `${ct}\n(Auto-Extend to Age 100)`;
+      }
+      return ct;
+    }),
+  });
+
+  // 2. Collect unique riders across all options
+  const bucketMap = new Map<string, { label: string; values: string[] }>();
+  opts.forEach((opt, optIdx) => {
+    (opt.riders || []).forEach((r) => {
+      const b = classifyRiderBucket(r.name, isConv);
+      if (!b) return;
+      if (!bucketMap.has(b.key)) {
+        bucketMap.set(b.key, { label: b.label, values: Array(n).fill("") });
+      }
+      const entry = bucketMap.get(b.key)!;
+      const sumNum = cleanNumber(r.sum_covered_myr);
+      const moNum = cleanNumber(r.monthly_myr);
+      let val = "Included";
+      if (b.key === "waiver") {
+        val = "Included";
+      } else if (b.key === "hospital_cash") {
+        val = sumNum !== null && sumNum > 0 ? `${fmtRmSimple(sumNum)}/Day` : "Included";
+      } else if (b.key === "medical_card") {
+        if (sumNum !== null && sumNum > 0 && sumNum <= 2000) {
+          const maxRb = sumNum * 2;
+          val = `${fmtRmSimple(sumNum)} R&B\n(+20% every 5 yrs subject to no claims)\nMax R&B = ${fmtRmSimple(maxRb)}/Day`;
+        } else {
+          val = fmtRmSimple(sumNum) || "Included";
+        }
+      } else if (sumNum !== null && sumNum > 0) {
+        val = fmtRmSimple(sumNum);
+      } else if (moNum !== null && moNum > 0) {
+        val = `${fmtRmSimple(moNum)}/mo`;
+      }
+      if (!entry.values[optIdx]) {
+        entry.values[optIdx] = val;
+      } else if (!entry.values[optIdx].includes(val)) {
+        entry.values[optIdx] = `${entry.values[optIdx]} + ${val}`;
+      }
+    });
+  });
+
+  // 3. Per-column accurate Protection & Benefits rows
+  rows.push({
+    section: "Protection & Benefits",
+    label: anyNovaOrChinta || anyMegaPlus ? "Death or TPD (Hibah)" : "Death or Total Permanent Disability",
+    values: opts.map((o, idx) => {
+      if (optThemes[idx] === "majestik") {
+        return "Prevailing Sum Covered\n(105% Paid less IB; Yr 1-2 Refund)";
+      }
+      return fmtRmSimple(o.sum_covered_myr) || "-";
+    }),
+  });
+
+  if (anyNovaOrChinta) {
+    rows.push({
+      section: "Protection & Benefits",
+      label: "Death - During Hajj / Umrah (200%)",
+      values: opts.map((o, idx) => {
+        if (optThemes[idx] !== "nova" && optThemes[idx] !== "chinta") return "";
+        const sc = Number(o.sum_covered_myr) || 0;
+        return sc > 0 ? fmtRmSimple(sc * 2) : "";
+      }),
+    });
+  }
+
+  if (anyMegaPlus || anyMajestik) {
+    rows.push({
+      section: "Protection & Benefits",
+      label: "Accidental Death\n(MY / Public Conveyance / Overseas)",
+      values: opts.map((o, idx) => {
+        if (optThemes[idx] === "megaplus") {
+          const sc = Number(o.sum_covered_myr) || 0;
+          return sc > 0
+            ? `MY: ${fmtRmSimple(sc)}\nPublic Conveyance: ${fmtRmSimple(sc * 2)}\nOverseas: ${fmtRmSimple(sc * 3)}`
+            : "";
+        }
+        if (optThemes[idx] === "majestik") {
+          return "100% MY\n300% Public Conveyance & Overseas";
+        }
+        return "";
+      }),
+    });
+  }
+
+  if (anyMajestik) {
+    rows.push({
+      section: "Protection & Benefits",
+      label: "Early Enhancer Bonus (Non-Guaranteed)",
+      values: opts.map((_, idx) =>
+        optThemes[idx] === "majestik" ? "5% of Annual Basic Contribution (Yr 1-2)" : ""
+      ),
+    });
+    rows.push({
+      section: "Protection & Benefits",
+      label: "Investment Booster (IB)",
+      values: opts.map((_, idx) =>
+        optThemes[idx] === "majestik" ? "Yearly payout from PIA into PUA (per schedule)" : ""
+      ),
+    });
+    if (opts.some((o) => o.majestik_meta?.maturity_booster_myr)) {
+      rows.push({
+        section: "Protection & Benefits",
+        label: "Maturity Booster (Non-Guaranteed)",
+        values: opts.map((o, idx) =>
+          optThemes[idx] === "majestik" && o.majestik_meta?.maturity_booster_myr
+            ? `${fmtRmSimple(o.majestik_meta.maturity_booster_myr)} (upon maturity)`
+            : ""
+        ),
+      });
+    }
+  }
+
+  const orderKeys = ["ci_50", "early_ci", "medical_card", "hospital_cash", "accident", "waiver", "saver", "khairat"];
+  orderKeys.forEach((k) => {
+    if (bucketMap.has(k)) {
+      const item = bucketMap.get(k)!;
+      rows.push({ section: "Protection & Benefits", label: item.label, values: item.values });
+      if (k === "medical_card") {
+        const hasMedCol = opts.map((_, idx) => Boolean(item.values[idx]));
+        rows.push({
+          section: "Protection & Benefits",
+          label: "Deductible (Per Certificate Year)",
+          values: opts.map((o, idx) => (hasMedCol[idx] ? o.medical_deductible || "N/A" : "")),
+        });
+        if (anyEvoMedical) {
+          rows.push({
+            section: "Protection & Benefits",
+            label: "Outpatient Benefits",
+            values: opts.map((_, idx) =>
+              hasMedCol[idx]
+                ? "5% Co-Takaful (up to RM500/Certificate Year)\n@ GE Panel Clinics / The Great Journey"
+                : ""
+            ),
+          });
+        }
+        rows.push({
+          section: "Protection & Benefits",
+          label: "Annual Limit / Lifetime Limit",
+          values: opts.map((o, idx) =>
+            hasMedCol[idx]
+              ? o.medical_annual_limit
+                ? `${o.medical_annual_limit}/yr\nNo Lifetime Limit`
+                : "No Lifetime Limit"
+              : ""
+          ),
+        });
+      }
+      bucketMap.delete(k);
+    }
+  });
+  bucketMap.forEach((item) => {
+    rows.push({ section: "Protection & Benefits", label: item.label, values: item.values });
+  });
+
+  // 4. Projected Cash Value @ 5% p.a. (Non-Guaranteed)
+  if (showCashValue !== false) {
+    const cvRows = buildCashValueRowsForYears(opts, selectedYears);
+    cvRows.forEach((r) => rows.push(r));
+    if (anyMajestik && opts.some((o) => o.majestik_meta?.maturity_total_high_myr)) {
+      rows.push({
+        section: "Projected Cash Value @ 5% p.a. (Non-Guaranteed)",
+        label: "Total Maturity Benefit (incl. Maturity Booster)",
+        values: opts.map((o, idx) =>
+          optThemes[idx] === "majestik" && o.majestik_meta?.maturity_total_high_myr
+            ? fmtRmSimple(Math.round(o.majestik_meta.maturity_total_high_myr))
+            : ""
+        ),
+      });
+    }
+  }
+
+  return rows;
+}
+
+export function mergeParsedFiles(parsedList: ParsedQuotation[]): ProposalState | null {
+  if (!Array.isArray(parsedList) || parsedList.length === 0) return null;
+  const capped = parsedList.slice(0, 5);
+  const sorted = [...capped].sort((a, b) => {
+    const diff = (Number(a.sum_covered_myr) || 0) - (Number(b.sum_covered_myr) || 0);
+    return diff !== 0 ? diff : (Number(a.monthly_myr) || 0) - (Number(b.monthly_myr) || 0);
+  });
+
+  const uniquePlans = new Set(sorted.map((s) => (s.plan_name || "").toLowerCase().trim()).filter(Boolean));
+  const isMultiPlan = uniquePlans.size > 1;
+
+  const presets: Record<number, string[]> = {
+    1: ["Option 1 - Recommended"],
+    2: ["Option A - Core", "Option B - Enhanced"],
+    3: ["Option A - Core", "Option B - Balanced", "Option C - Max Shield"],
+    4: ["Option A - Core", "Option B - Balanced", "Option C - Enhanced", "Option D - Max Shield"],
+    5: ["Option A - Core", "Option B - Plus", "Option C - Balanced", "Option D - Enhanced", "Option E - Max Shield"],
+  };
+  const letters = ["A", "B", "C", "D", "E"];
+  const optionNames = presets[sorted.length] || presets[5];
+  const recIdx = sorted.length === 1 ? 0 : sorted.length <= 3 ? 1 : 2;
+
+  const options: OptionItem[] = sorted.map((item, idx) => ({
+    label: isMultiPlan
+      ? `Option ${letters[idx] || idx + 1} - ${item.plan_name || "Plan"}`
+      : optionNames[idx] || `Option ${idx + 1}`,
+    plan_name: item.plan_name || "",
+    plan_theme: item.plan_theme,
+    sum_covered_myr: item.sum_covered_myr,
+    monthly_myr: item.monthly_myr,
+    annual_myr: item.annual_myr,
+    payment_term: item.payment_term || "",
+    payment_term_years: item.payment_term_years || null,
+    coverage_term: item.coverage_term || "",
+    coverage_term_years: item.coverage_term_years || null,
+    medical_annual_limit: item.medical_annual_limit || "",
+    medical_deductible: item.medical_deductible || "",
+    majestik_meta: item.majestik_meta || null,
+    recommended: idx === recIdx,
+    highlights: item.highlights || [],
+    promo_note: "",
+    riders: item.riders || [],
+    cash_value_projection: item.cash_value_projection || [],
+    all_cash_values: item.all_cash_values || [],
+    source_filename: item.filename,
+  }));
+
+  // Parse Sanity Check warnings (missing fields + cross-file client/age/smoker mismatches)
+  const warnings: string[] = [];
+  const names = new Set(sorted.map((s) => s.client_name.toLowerCase().trim()).filter(Boolean));
+  const ages = new Set(sorted.map((s) => String(s.age)).filter(Boolean));
+  const smokers = new Set(sorted.map((s) => s.smoker.toLowerCase().trim()).filter(Boolean));
+  if (names.size > 1) warnings.push(`Different client names detected across PDFs (${Array.from(names).join(" vs ")}).`);
+  if (ages.size > 1) warnings.push(`Different ages (ANB) detected across PDFs (${Array.from(ages).join(" vs ")}).`);
+  if (smokers.size > 1) warnings.push(`Different smoker statuses detected across PDFs.`);
+  sorted.forEach((s) => {
+    if (s.missing_fields.length > 0) {
+      warnings.push(`${s.filename}: Missing ${s.missing_fields.join(", ")} (shown as N/A - please verify).`);
+    }
+    if (s.all_cash_values.length === 0) {
+      warnings.push(`${s.filename}: No cash value rows extracted.`);
+    }
+  });
+
+  const primary = sorted[recIdx] || sorted[0];
+  const recOption = options[recIdx];
+  const recRiders = (primary.riders || []).map((r) =>
+    /^Total\s*\(/i.test(r.name) ? { ...r, name: `Total (${recOption.label})` } : { ...r }
+  );
+  const showCv = options.some((o) => (o.all_cash_values || o.cash_value_projection || []).length > 0);
+  const theme: PlanThemeId = isMultiPlan ? "multi" : primary.plan_theme || detectPlanTheme(primary.plan_name, primary.riders);
+  const defaultYears =
+    isMultiPlan || theme === "majestik" || theme === "megaplus" || theme === "chinta" || theme === "nova"
+      ? [5, 10, 20]
+      : [10, 20, 30];
+  const resolvedPlanTitle = isMultiPlan ? "Multi-Plan Takaful Comparison" : primary.plan_name;
+  const matrixRows = buildComparisonMatrix(
+    options,
+    primary.product_line,
+    primary.coverage_term,
+    showCv,
+    defaultYears,
+    resolvedPlanTitle
+  );
+
+  return {
+    orientation: "portrait",
+    client_name: primary.client_name,
+    age: primary.age,
+    gender: primary.gender,
+    smoker: primary.smoker,
+    occupation_class: primary.occupation_class,
+    product_line: primary.product_line,
+    plan_name: resolvedPlanTitle,
+    plan_theme: theme,
+    is_multi_plan: isMultiPlan,
+    plan_type_label: primary.plan_type_label,
+    payment_term: primary.payment_term,
+    coverage_term: primary.coverage_term,
+    illustration_date: primary.illustration_date,
+    meeting_slot_en: "our next chat",
+    meeting_slot_bm: "sesi perbincangan kita nanti",
+    advisor_note: `${recOption.label} balances strong protection with comfortable monthly cashflow. Actual benefits follow underwriting and the official PDS.`,
+    campaign_banner: "",
+    campaign_banner_bm: "",
+    show_cash_value: showCv,
+    show_pillars: true,
+    cash_value_years: defaultYears.join(", "),
+    custom_fields: [],
+    options,
+    matrix_rows: matrixRows,
+    riders: recRiders,
+    cash_value_projection: primary.cash_value_projection || [],
+    parse_warnings: warnings,
+    raw_preview: sorted.map((s) => `=== ${s.filename} ===\n${s.raw_preview}`).join("\n\n"),
+  };
+}
