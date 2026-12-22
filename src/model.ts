@@ -71,6 +71,7 @@ export const proposalSchema = v.pipe(
     plan_name: text,
     plan_theme: v.picklist([...themes, "auto", "multi"] as const),
     is_multi_plan: v.optional(v.boolean()),
+    comparison_title: v.optional(text),
     parse_warnings: v.optional(v.array(text)),
     plan_type_label: v.optional(text),
     payment_term: text,

@@ -21,6 +21,7 @@ import {
   getTerminology,
   preparePrintRoot,
   visiblePlan,
+  setPlanTitle,
 } from "./proposal-renderer";
 import {
   GUEST_PROFILE_ID,
@@ -226,14 +227,14 @@ function scaleSheetToViewport(): void {
   warning.textContent = fits ? "" : state.doc_lang === "bm"
     ? "Melebihi satu halaman A4. Tukar orientasi atau kurangkan baris."
     : "Exceeds one A4 page. Change orientation or reduce rows.";
-  const availW = Math.max(300, vp.clientWidth - 48);
+  const availW = Math.max(1, vp.clientWidth - 48);
   const availH = Math.max(380, vp.clientHeight - 36);
   const rawW = sheet.offsetWidth;
   const rawH = sheet.offsetHeight;
   const scaleW = availW / rawW;
   const scaleH = availH / rawH;
   const baseZoom = previewZoomMode === "page" ? Math.min(scaleW, scaleH) : scaleW;
-  const zoom = Math.min(2.0, Math.max(0.32, Math.round(baseZoom * manualZoomMultiplier * 1000) / 1000));
+  const zoom = Math.min(2.0, baseZoom * manualZoomMultiplier);
   box.style.transform = "";
   box.style.width = `${Math.ceil(rawW * zoom) + 2}px`;
   box.style.height = `${Math.ceil(rawH * zoom) + 2}px`;
@@ -454,6 +455,8 @@ fieldMap.forEach(([id, key]) => {
       state.age = val === "" ? "" : Number(val);
     } else if (key === "product_line") {
       state.product_line = val as ProductLine;
+    } else if (key === "plan_name") {
+      setPlanTitle(state, val);
     } else if (key === "plan_theme") {
       state.plan_theme = val as PlanThemeId;
       state.is_multi_plan = val === "multi";
@@ -1203,10 +1206,7 @@ el("btn-share-bm").addEventListener("click", () => {
   shareTextOrCopy(el("pitch-bm-pre").textContent || "", el("btn-share-bm"));
 });
 
-window.addEventListener("resize", () => {
-  if (activeTab === "sheet") scaleSheetToViewport();
-  renderPresentSheet();
-});
+window.addEventListener("resize", () => renderPresentSheet());
 
 // Agent Profiles & Shared PC Management
 function getActiveProfile(): AgentProfile | null {
@@ -1438,11 +1438,10 @@ async function boot(): Promise<void> {
       .querySelectorAll<HTMLButtonElement>("[data-view-mode]")
       .forEach((b) => b.classList.toggle("active", b.dataset.viewMode === "wide"));
   }
-  syncInputsFromState();
-
   initSplitter(() => {
     if (activeTab === "sheet") scaleSheetToViewport();
   });
+  syncInputsFromState();
   initQuickEdit(
     () => state,
     () => syncInputsFromState(),

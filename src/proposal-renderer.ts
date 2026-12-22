@@ -170,13 +170,19 @@ export const ADVISORY_PILLARS = [
   { label: "Child Education", bg: "#E0E7FF", border: "#4338CA" },
 ] as const;
 
+const defaultComparison = /^Multi-Plan (Insurance|Takaful) Comparison$/i;
+
+export function setPlanTitle(state: ProposalState, title: string) {
+  state.plan_name = title;
+  if (isMultiPlanState(state)) {
+    state.comparison_title = defaultComparison.test(title.trim()) ? undefined : title.trim() || undefined;
+  }
+}
+
 export function visiblePlan(state: ProposalState) {
   const visible = state.options.filter((o) => !o.hidden && o.plan_name);
   const multi = hasMultiplePlans(visible);
-  const wasMulti =
-    state.is_multi_plan ||
-    state.plan_theme === "multi" ||
-    /^Multi-Plan (Insurance|Takaful) Comparison$/i.test(state.plan_name);
+  const wasMulti = state.is_multi_plan || state.plan_theme === "multi" || defaultComparison.test(state.plan_name);
   const single = visible[0];
   if (!multi && single && wasMulti)
     return { is_multi_plan: false, plan_theme: single.plan_theme ?? ("auto" as const), plan_name: single.plan_name! };
@@ -184,7 +190,9 @@ export function visiblePlan(state: ProposalState) {
     return {
       is_multi_plan: true,
       plan_theme: "multi" as const,
-      plan_name: state.product_line === "takaful" ? "Multi-Plan Takaful Comparison" : "Multi-Plan Insurance Comparison",
+      plan_name:
+        state.comparison_title ||
+        (state.product_line === "takaful" ? "Multi-Plan Takaful Comparison" : "Multi-Plan Insurance Comparison"),
     };
   return { is_multi_plan: false, plan_theme: state.plan_theme, plan_name: state.plan_name };
 }
@@ -674,14 +682,13 @@ export function buildSummarySheetHtml(state: ProposalState): string {
     `--th-accent:${theme.accent}`,
   ].join(";");
 
+  const comparisonHeading = isBm && !state.comparison_title
+    ? state.product_line === "conventional"
+      ? "PERBANDINGAN PELBAGAI PELAN INSURANS"
+      : "PERBANDINGAN PELBAGAI PELAN TAKAFUL"
+    : state.plan_name;
   const planHeadline = isMulti
-    ? isBm
-      ? state.product_line === "conventional"
-        ? "PERBANDINGAN PELBAGAI PELAN INSURANS"
-        : "PERBANDINGAN PELBAGAI PELAN TAKAFUL"
-      : state.product_line === "conventional"
-        ? "MULTI-PLAN INSURANCE COMPARISON"
-        : "MULTI-PLAN TAKAFUL COMPARISON"
+    ? comparisonHeading
     : `${state.plan_name || (isBm ? "Perlindungan Peribadi" : "Personal Protection")} - ${isBm ? "PERBANDINGAN PELAN" : "SIDE-BY-SIDE COMPARISON"}`;
 
   return `
