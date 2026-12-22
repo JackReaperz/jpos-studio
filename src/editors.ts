@@ -11,7 +11,7 @@ export function optionsEditor(host: HTMLElement, options: Option[]) {
             <span class="opt-drag-handle mx-drag-handle" title="Drag column">⋮⋮</span>
             <strong>Column ${i + 1} ${opt.plan_name || ""}</strong>
             <button type="button" class="btn btn-sm" data-toggle-hide=${i}>${opt.hidden ? "Show" : "Hide"}</button>
-            <label><input type="radio" name="rec-opt" .checked=${live(opt.recommended)} data-rec=${i} /> Rec</label>
+            <label><input type="checkbox" .checked=${live(opt.recommended)} data-rec=${i} /> Rec</label>
             <button type="button" class="btn btn-sm btn-danger" data-del-opt=${i}>×</button>
           </div>
           <div class="opt-mini-grid">
@@ -73,7 +73,7 @@ export function matrixEditor(host: HTMLElement, state: Proposal) {
             )?.sum_covered_myr;
             const choices = [
               ["Included", "Included"],
-              ["Not Inc.", ""],
+              ["Not Inc.", "Not Included"],
               ["N/A", "N/A"],
             ];
             if (amount) choices.push(["RM Amt", "RM" + amount.toLocaleString("en-MY") + "/yr"]);
@@ -82,7 +82,7 @@ export function matrixEditor(host: HTMLElement, state: Proposal) {
               <input
                 class="mx-val-input"
                 list=${deductible ? "mx-deductible-list" : nothing}
-                placeholder=${deductible ? "e.g. RM500 / cert year" : "Not Included"}
+                placeholder=${deductible ? "e.g. RM500 / cert year" : "Not specified"}
                 data-mx-row=${i}
                 data-mx-col=${j}
                 .value=${live((row.values[j] ?? "").replaceAll("\n", " | "))}
