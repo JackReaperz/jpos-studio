@@ -42,7 +42,12 @@ try {
     const reader = await openPdfWithOxide(pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + pdf.byteLength));
     try {
       assert.equal(reader.pageCount, 1);
-      assert.ok(reader.readPageItems(0).length > 10);
+      const content = reader
+        .readPageItems(0)
+        .map((item) => item.text)
+        .join("")
+        .replace(/\s/g, "");
+      assert.match(content, /underwriting|pengunderaitan/i);
     } finally {
       reader.close();
     }
@@ -139,6 +144,7 @@ try {
       );
     }
     const inputs = [];
+    let majestik;
     for (const file of samples) {
       const data = file.buffer.buffer.slice(file.buffer.byteOffset, file.buffer.byteOffset + file.buffer.byteLength);
       const q = await parsePdfArrayBuffer(data, file.name);
@@ -146,6 +152,7 @@ try {
         inputs.push(file);
         continue;
       }
+      majestik ??= file;
       const reader = await openPdfWithOxide(data);
       try {
         const pages = Array.from({ length: reader.pageCount }, (_, i) => reader.readPageItems(i));
@@ -289,7 +296,32 @@ try {
     await page.locator('[data-del-opt="0"]').evaluate((b) => b.click());
     assert.ok((await heading()) !== headingA && !/PELBAGAI|MULTI-PLAN/.test(await heading()));
     console.log("Live plan heading and re-append passed");
+    if (majestik && inputs.length >= 4) {
+      await page.locator('[data-upload-mode="replace"]').evaluate((b) => b.click());
+      await page.locator("#btn-lang-en").click();
+      await upload([majestik, ...inputs.slice(0, 4)], 5);
+      for (const orientation of ["portrait", "landscape"]) {
+        await page.locator('[data-orient="' + orientation + '"]').click();
+        assert.ok(await page.locator("#sheet-overflow").isHidden());
+        await printProposal();
+      }
+      console.log("Five-plan Majestik comparison fits with footer");
+    }
   }
+  await page.locator('[data-tab="sheet"]').click();
+  await page.locator("#f-advisor-note").evaluate((note) => {
+    note.value = (document.querySelector("#tab-sheet .matrix-table").textContent + " ").repeat(20);
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+    delete document.body.dataset.printReady;
+  });
+  assert.ok(await page.locator("#sheet-overflow").isVisible());
+  const warning = page.waitForEvent("dialog").then(async (dialog) => {
+    await dialog.dismiss();
+    return dialog.message();
+  });
+  await page.locator("#btn-export-pdf").click();
+  assert.match(await warning, /A4/);
+  assert.ok(await page.evaluate(() => !document.body.dataset.printReady));
   assert.equal(errors.length, 0);
   console.log("Offline exports passed");
 } finally {

@@ -1,4 +1,5 @@
 import { translate } from "./language";
+import { isCoverRow } from "./quote-edits";
 import { JPOS_BRAND_ASSETS } from "./brand-assets";
 import { buildComparisonMatrix, detectPlanTheme, hasMultiplePlans } from "./mpos-parser";
 import type {
@@ -459,6 +460,7 @@ function formatMatrixCell(rawVal: unknown, lang: DocLang): string {
   if (/^n\/?a$/i.test(s) || /^tidak\s*berkenaan$/i.test(s)) {
     return `<span class="gap-pill">${isBm ? "Tidak Berkenaan" : "N/A"}</span>`;
   }
+  if (!s || s === "-") return "—";
   if (isGapValue(s)) {
     return `<span class="gap-pill">${isBm ? "Tidak Termasuk" : "Not Included"}</span>`;
   }
@@ -517,10 +519,9 @@ function getVisibleOptionPairs(state: ProposalState): Array<{ opt: OptionItem; o
 
 export function coverageText(state: ProposalState, index: number) {
   const opt = state.options[index];
-  if (opt.plan_theme === "majestik") {
-    return state.matrix_rows.find((row) => /^Death (or|\/) (Total|TPD)/i.test(row.label))?.values[index] || "—";
-  }
-  return fmtRm(opt.sum_covered_myr);
+  const row = state.matrix_rows.find(isCoverRow);
+  if (row) return row.values[index]?.trim() || "—";
+  return opt.plan_theme === "majestik" ? "—" : fmtRm(opt.sum_covered_myr);
 }
 
 export function visibleProposal(state: ProposalState): ProposalState {
@@ -742,11 +743,10 @@ export function autoFitSheet(sheetEl: HTMLElement | null): boolean {
   sheetEl.style.setProperty("--fit-scale", "1");
   sheetEl.style.setProperty("--fit-pad", "1");
 
-  // 1. If content overflows, tighten padding first, then gently scale font (keeping readable >= 0.78)
-  if (sheetEl.scrollHeight - sheetEl.clientHeight > 2) {
-    for (let step = 0; step < 22; step++) {
-      const overflow = sheetEl.scrollHeight - sheetEl.clientHeight;
-      if (overflow <= 2) break;
+  const fits = () => sheetEl.scrollHeight <= sheetEl.clientHeight && sheetEl.scrollWidth <= sheetEl.clientWidth;
+  // Spend whitespace before reducing type. Dense five-plan comparisons need a final compact pass.
+  if (!fits()) {
+    for (let step = 0; step < 22 && !fits(); step++) {
       if (padScale > 0.62) {
         padScale = Math.max(0.56, Math.round((padScale - 0.04) * 1000) / 1000);
       } else {
@@ -756,7 +756,11 @@ export function autoFitSheet(sheetEl: HTMLElement | null): boolean {
       sheetEl.style.setProperty("--fit-scale", String(scale));
       sheetEl.style.setProperty("--fit-pad", String(padScale));
     }
-    return true;
+    for (const pad of [0.44, 0.36, 0.28, 0.20, 0.14]) {
+      if (fits()) break;
+      sheetEl.style.setProperty("--fit-pad", String(pad));
+    }
+    return fits();
   }
 
   // 2. If content is sparse (< 84% of A4 height), gently scale up font & padding for crisp readability
@@ -770,7 +774,7 @@ export function autoFitSheet(sheetEl: HTMLElement | null): boolean {
         const nextPad = Math.min(1.18, Math.round((padScale + 0.035) * 1000) / 1000);
         sheetEl.style.setProperty("--fit-scale", String(nextScale));
         sheetEl.style.setProperty("--fit-pad", String(nextPad));
-        if (sheetEl.scrollHeight - sheetEl.clientHeight > 2) {
+        if (!fits()) {
           sheetEl.style.setProperty("--fit-scale", String(scale));
           sheetEl.style.setProperty("--fit-pad", String(padScale));
           break;
@@ -780,7 +784,7 @@ export function autoFitSheet(sheetEl: HTMLElement | null): boolean {
       }
     }
   }
-  return true;
+  return fits();
 }
 
 export function preparePrintRoot(state: ProposalState): void {
@@ -803,9 +807,10 @@ function fitPrintSheet(printRoot: HTMLElement) {
   const printSheet = printRoot.querySelector<HTMLElement>(".proposal-sheet");
   if (printSheet) {
     if (liveSheet && liveSheet.clientHeight > 0) {
-      autoFitSheet(liveSheet);
+      const fits = autoFitSheet(liveSheet);
       printSheet.style.setProperty("--fit-scale", liveSheet.style.getPropertyValue("--fit-scale") || "1");
       printSheet.style.setProperty("--fit-pad", liveSheet.style.getPropertyValue("--fit-pad") || "1");
+      return fits;
     } else {
       const probe = document.createElement("div");
       probe.style.cssText = "position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none;";
@@ -813,9 +818,11 @@ function fitPrintSheet(printRoot: HTMLElement) {
       document.body.appendChild(probe);
       const probeSheet = probe.querySelector<HTMLElement>(".proposal-sheet");
       if (probeSheet) {
-        autoFitSheet(probeSheet);
+        const fits = autoFitSheet(probeSheet);
         printSheet.style.setProperty("--fit-scale", probeSheet.style.getPropertyValue("--fit-scale") || "1");
         printSheet.style.setProperty("--fit-pad", probeSheet.style.getPropertyValue("--fit-pad") || "1");
+        probe.remove();
+        return fits;
       }
       probe.remove();
     }
@@ -827,7 +834,12 @@ export async function exportPdf(state: ProposalState): Promise<void> {
   const logos = document.querySelectorAll<HTMLImageElement>("#print-root img");
   await Promise.all([document.fonts.ready, ...Array.from(logos, (logo) => logo.decode().catch(() => undefined))]);
   const root = document.getElementById("print-root");
-  if (root) fitPrintSheet(root);
+  if (!root || !fitPrintSheet(root)) {
+    window.alert(state.doc_lang === "bm"
+      ? "Perbandingan melebihi satu halaman A4. Tukar orientasi atau kurangkan baris sebelum mencetak."
+      : "This comparison exceeds one A4 page. Switch orientation or reduce the number of rows before printing.");
+    return;
+  }
   window.print();
 }
 
@@ -850,7 +862,7 @@ export function buildNanoBananaPrompt(state: ProposalState): string {
   matrixRows.slice(0, 6).forEach((row) => {
     const vals = (row.values || [])
       .slice(0, options.length)
-      .map((v) => (isGapValue(v) ? "Not Included" : v.replace(/\n/g, " / ")));
+      .map((v) => (!v?.trim() || v.trim() === "-" ? "Not specified" : v.replace(/\n/g, " / ")));
     gapRows.push(`- ${sanitizeNoEmDash(row.label).replace(/\n/g, " ")}: ${vals.join(" | ")}`);
   });
 
@@ -858,7 +870,7 @@ export function buildNanoBananaPrompt(state: ProposalState): string {
 
   return sanitizeNoEmDash(
     `Create a sleek, modern private-wealth insurance comparison poster in ${ratioDesc}.\n` +
-      `Style & Colors: Icon Legacy editorial design on Deep Ocean Teal (#071418) background with crisp hairline borders (#16343E), Icon Legacy Teal (#00A9B5) accents, Warm Amber/Gold (#F5A623) highlight badge on the recommended column, and clean Manrope + JetBrains Mono typography. Keep layout minimal with generous breathing space and zero clutter.\n` +
+      `Style & Colors: Icon Legacy editorial design on Deep Ocean Teal (#071418) background with crisp hairline borders (#16343E), Icon Legacy Teal (#00A9B5) accents, ${options.some(o => o.recommended) ? "Warm Amber/Gold (#F5A623) badge on the selected recommendation," : "no recommendation badge,"} and clean Manrope + JetBrains Mono typography. Keep layout minimal with generous breathing space and zero clutter.\n` +
       `Header: "ICON LEGACY | ${terms.operator.toUpperCase()}" | Title: "${sanitizeNoEmDash(state.client_name || "Client")}'s ${sanitizeNoEmDash(state.plan_name || "Protection")} Options" (${state.age ? `Age ${state.age}, ` : ""}${formatSmokerDisplay(state.smoker, false)}).\n` +
       `Side-by-Side Comparison Columns:\n${optLines.join("\n")}\n` +
       `Key Benefit & Gap Matrix Rows (highlight any "Not Included" cells subtly in muted gray and checkmarks in Teal):\n${gapRows.join("\n")}` +
@@ -875,7 +887,10 @@ function detectGapPitch(state: ProposalState, options: OptionItem[]): { en: stri
 
   for (const row of state.matrix_rows) {
     const vals = row.values || [];
-    if (isGapValue(vals[0]) && !isGapValue(vals[recIdx])) {
+    // Only compare explicitly confirmed benefits. Empty, N/A, costs and projections are not proof.
+    if (/^(Protection & Benefits|Benefit & Features|Medical & Hospitalization)$/i.test(row.section) &&
+        /^(not included|tidak termasuk|no|none)$/i.test(vals[0]?.trim()) &&
+        /^(included|termasuk|yes|✓)$/i.test(vals[recIdx]?.trim())) {
       const feat = sanitizeNoEmDash(row.label || "extra protection").replace(/\n/g, " ");
       return {
         en: `\n\nQuick heads-up: ${baseLabel} leaves out ${feat}, whereas ${recLabel} already covers it.`,

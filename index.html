@@ -226,6 +226,7 @@
             </div>
             <button type="button" id="btn-add-option" class="btn btn-sm" onclick="event.stopPropagation()">+ Add Option</button>
           </summary>
+          <p class="status-msg">Check monthly and annual amounts separately against MPOS. Tick Rec to recommend a plan.</p>
           <div id="options-list" class="options-editor-grid"></div>
         </details>
 
@@ -346,6 +347,7 @@
         </div>
 
         <div id="preview-stage" class="preview-stage">
+          <div id="sheet-overflow" class="status-msg" role="alert" hidden></div>
           <div id="tab-sheet-wrap" class="sheet-viewport">
             <div id="tab-sheet" class="sheet-scale-box"></div>
           </div>

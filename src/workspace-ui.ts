@@ -1,5 +1,6 @@
 import { setPlanTitle } from "./proposal-renderer";
 import type { ProposalState } from "./types";
+import { editAmounts, editCell } from "./quote-edits";
 
 const SPLITTER_KEY = "jpos_editor_ratio_v1";
 const TUTORIAL_SEEN_KEY = "jpos_seen_tutorial_v1";
@@ -276,6 +277,7 @@ export function initQuickEdit(getState: () => ProposalState, onCommit: () => voi
       titleEl.textContent = `Edit ${opt.label || `Option ${realCol + 1}`}`;
       bodyEl.innerHTML = `
         <label>Column Label<input type="text" id="qe-opt-lbl" value="${escAttr(opt.label || "")}" /></label>
+        <small>Check both amounts against MPOS. Each changes independently.</small>
         <label>Monthly (RM)<input type="number" step="0.01" id="qe-opt-mo" value="${escAttr(opt.monthly_myr ?? "")}" /></label>
         <label>Annual (RM)<input type="number" step="0.01" id="qe-opt-yr" value="${escAttr(opt.annual_myr ?? "")}" /></label>
         <label class="qe-check"><input type="checkbox" id="qe-opt-rec" ${opt.recommended ? "checked" : ""} /> Recommended Option</label>
@@ -284,8 +286,7 @@ export function initQuickEdit(getState: () => ProposalState, onCommit: () => voi
         opt.label = (document.getElementById("qe-opt-lbl") as HTMLInputElement).value.trim() || opt.label;
         const moStr = (document.getElementById("qe-opt-mo") as HTMLInputElement).value;
         const yrStr = (document.getElementById("qe-opt-yr") as HTMLInputElement).value;
-        opt.monthly_myr = moStr === "" ? "" : Number(moStr);
-        opt.annual_myr = yrStr === "" ? "" : Number(yrStr);
+        editAmounts(state, realCol, { monthly_myr: moStr === "" ? "" : Number(moStr), annual_myr: yrStr === "" ? "" : Number(yrStr) });
         const rec = (document.getElementById("qe-opt-rec") as HTMLInputElement).checked;
         if (rec) state.options.forEach((o, i) => (o.recommended = i === realCol));
         else opt.recommended = false;
@@ -304,9 +305,9 @@ export function initQuickEdit(getState: () => ProposalState, onCommit: () => voi
         const nextVal = (document.getElementById("qe-in-val") as HTMLTextAreaElement).value;
         if (!Array.isArray(row.values)) row.values = [];
         if (isMerged) {
-          visibleIndices.forEach((idx) => (row.values[idx] = nextVal));
+          visibleIndices.forEach((idx) => editCell(state, row, idx, nextVal));
         } else {
-          row.values[realCol] = nextVal;
+          editCell(state, row, realCol, nextVal);
         }
       };
     } else {

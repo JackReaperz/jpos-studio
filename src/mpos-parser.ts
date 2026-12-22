@@ -192,22 +192,54 @@ function inRange(item: PdfTextItem, range: [number, number] | null): boolean {
   return Boolean(range && item.x >= range[0] && item.x < range[1]);
 }
 
-function pickNumericItem(
-  items: PdfTextItem[],
-  range: [number, number] | null,
-  pickRightmost: boolean,
-): PdfTextItem | null {
-  if (!range) return null;
-  const matches = items.filter((i) => inRange(i, range) && cleanNumber(i.text) !== null);
-  if (matches.length === 0) return null;
-  return pickRightmost ? matches[matches.length - 1] : matches[0];
+function pickNumericItem(items: PdfTextItem[], range: [number, number] | null) {
+  return items.find((i) => inRange(i, range) && cleanNumber(i.text) !== null);
 }
 
-function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string, string>, planName: string) {
+// PDF Oxide can split "1,081.55" into "1," and "081.55". Never accept just the suffix.
+function benefitAmount(
+  items: PdfTextItem[],
+  range: [number, number] | null,
+  field: "monthly contribution" | "annual contribution" | "benefit amount",
+  issues: string[],
+) {
+  const parts = items.filter((i) => inRange(i, range) && i.text !== "-");
+  if (!parts.some((i) => /\d/.test(i.text))) return null;
+
+  const invalid = () => {
+    issues.push("Unclear " + field + " in the Benefit Table");
+    return null;
+  };
+  // Reject a number cut by a column boundary instead of accepting the portion inside it.
+  const before = items[items.indexOf(parts[0]) - 1];
+  const after = items[items.indexOf(parts[parts.length - 1]) + 1];
+  if (/[,.]$/.test(before?.text ?? "") || /^[,.]/.test(after?.text ?? "")) return invalid();
+  for (let i = 1; i < parts.length; i++) {
+    const prev = parts[i - 1];
+    if (prev.width == null || !prev.height) return invalid();
+    // Allow small typesetting gaps, not a jump to a different cell or baseline.
+    const gap = parts[i].x - (prev.x + prev.width);
+    if (Math.abs(gap) > prev.height / 2 || Math.abs(parts[i].y - prev.y) > prev.height / 4) return invalid();
+  }
+
+  // Keep gaps between bare digits: two independent numbers must not become one.
+  const amount = parts
+    .map((i) => i.text)
+    .join(" ")
+    .replace(/^RM\s*/i, "")
+    .replace(/[\s*^†‡]+$/, "")
+    .replace(/\s*([,.])\s*/g, "$1");
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(amount)) return invalid();
+  return cleanNumber(amount) ?? invalid();
+}
+
+export function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string, string>, planName: string) {
+  const issues: string[] = [];
   const tableHdr = items.find((it) => /BENEFIT\s*TABLE/i.test(it.text));
   const totalItem = items.find((it) => /^Total\s*\(RM\)/i.test(it.text));
   if (!tableHdr) {
     return {
+      issues,
       riders: [] as RiderItem[],
       basicSumCovered: null as number | null,
       basicAnnual: null as number | null,
@@ -255,11 +287,19 @@ function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string, strin
     ? Math.max(monthlyHdr.x - 15, loadingHdrs.length > 0 ? loadingHdrs[loadingHdrs.length - 1].x + 75 : 0)
     : 490;
   const monthlyRange: [number, number] | null = monthlyHdr ? [monthlyMinX, Infinity] : null;
+  // Some MPOS layouts put a separate Tax subcolumn just before each charge.
+  // Its header can start slightly left of the broader annual/monthly range.
+  for (const range of [annualRange, monthlyRange]) {
+    if (!range) continue;
+    const tax = headerItems.find((i) => /^Tax$/i.test(i.text) && i.x < range[1] && i.x + (i.width ?? 0) >= range[0]);
+    if (tax?.width) range[0] = tax.x + tax.width;
+  }
 
   const tableItems = items.filter((it) => it.y <= headerBottomY && it.y >= lowerY);
   const rows = groupRowsByY(tableItems, 4.5);
 
   const pendingLeft: string[] = [];
+  let deathLabelY: number | undefined;
   const riders: RiderItem[] = [];
   let currentSection = "";
   let totalMonthly: number | null = null;
@@ -273,12 +313,11 @@ function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string, strin
     const leftTexts = row.items.filter((i) => i.x < leftColMaxX).map((i) => i.text);
     const rightItems = row.items.filter((i) => i.x >= leftColMaxX);
     const leftJoined = leftTexts.join(" ").replace(/\s+/g, " ").trim();
+    if (/^Death\s*\/\s*TPD/i.test(leftJoined)) deathLabelY = row.y;
 
     if (/^Total\s*\(RM\)/i.test(leftJoined)) {
-      const annItem = pickNumericItem(rightItems, annualRange, true);
-      const moItem = pickNumericItem(rightItems, monthlyRange, true);
-      totalAnnual = annItem ? cleanNumber(annItem.text) : null;
-      totalMonthly = moItem ? cleanNumber(moItem.text) : null;
+      totalAnnual = benefitAmount(rightItems, annualRange, "annual contribution", issues);
+      totalMonthly = benefitAmount(rightItems, monthlyRange, "monthly contribution", issues);
       continue;
     }
 
@@ -302,15 +341,11 @@ function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string, strin
       continue;
     }
 
-    const payTermItem = pickNumericItem(rightItems, payTermRange, false);
-    const covTermItem = pickNumericItem(rightItems, covTermRange, false);
-    const amtItem = pickNumericItem(rightItems, benefitAmtRange, false);
-    const annItem = pickNumericItem(rightItems, annualRange, true);
-    const moItem = pickNumericItem(rightItems, monthlyRange, true);
-
-    const sumCov = amtItem ? cleanNumber(amtItem.text) : null;
-    const ann = annItem ? cleanNumber(annItem.text) : null;
-    const mo = moItem ? cleanNumber(moItem.text) : null;
+    const payTermItem = pickNumericItem(rightItems, payTermRange);
+    const covTermItem = pickNumericItem(rightItems, covTermRange);
+    const sumCov = benefitAmount(rightItems, benefitAmtRange, "benefit amount", issues);
+    const ann = benefitAmount(rightItems, annualRange, "annual contribution", issues);
+    const mo = benefitAmount(rightItems, monthlyRange, "monthly contribution", issues);
     const payTermNum = payTermItem ? cleanNumber(payTermItem.text) : null;
     const covTermNum = covTermItem ? cleanNumber(covTermItem.text) : null;
 
@@ -350,22 +385,21 @@ function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string, strin
       }
     }
 
-    if (currentSection === "Basic Plan" && /Death\/TPD/i.test(name)) {
+    // The Basic Plan section also contains compassionate and accidental benefits.
+    // Never substitute another benefit or a rider's term for the base certificate.
+    if (
+      currentSection === "Basic Plan" &&
+      deathLabelY !== undefined &&
+      deathLabelY - row.y <= 14 &&
+      (!leftJoined || /^(?:Death\s*\/\s*TPD|\(|Covered\))/i.test(leftJoined))
+    ) {
       name = `Basic Plan - ${planName || "Basic"} (${name})`;
-    }
-
-    if ((currentSection === "Basic Plan" || /Death\/TPD/i.test(name)) && sumCov && !basicSumCovered) {
       basicSumCovered = sumCov;
-    }
-    if ((currentSection === "Basic Plan" || /Death\/TPD/i.test(name)) && ann && !basicAnnual) {
       basicAnnual = ann;
-    }
-    if (payTermNum && !paymentTermYears) {
       paymentTermYears = payTermNum;
-    }
-    if (covTermNum && !coverageTermYears) {
       coverageTermYears = covTermNum;
     }
+    deathLabelY = undefined;
 
     const isCompassionate = /Compassionate/i.test(name) && ann === null && mo === null;
     riders.push({
@@ -376,7 +410,16 @@ function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string, strin
     });
   }
 
-  return { riders, basicSumCovered, basicAnnual, totalMonthly, totalAnnual, coverageTermYears, paymentTermYears };
+  return {
+    issues,
+    riders,
+    basicSumCovered,
+    basicAnnual,
+    totalMonthly,
+    totalAnnual,
+    coverageTermYears,
+    paymentTermYears,
+  };
 }
 
 function detectCashValueLayout(items: PdfTextItem[]): CashValueLayout {
@@ -503,12 +546,13 @@ function pickClosestNumeric(
   return best;
 }
 
-function extractCashValueRows(
+export function extractCashValueRows(
   items: PdfTextItem[],
   layout: CashValueLayout,
   ageNum: number | "",
   paymentTermYears: number | null,
   baseAnnual: number,
+  missing: string[],
 ): CashValueRow[] {
   const rows = groupRowsByY(items, 3.5);
   const dataRows: CashValueRow[] = [];
@@ -528,7 +572,7 @@ function extractCashValueRows(
       continue;
     }
 
-    const annualPaidItem = pickNumericItem(row.items, layout.annualPaidRange, false);
+    const annualPaidItem = pickNumericItem(row.items, layout.annualPaidRange);
     const annualPaid = annualPaidItem ? cleanNumber(annualPaidItem.text) : null;
     const effectiveAnnual = annualPaid && annualPaid > 0 ? annualPaid : baseAnnual || 0;
     const paidYears = paymentTermYears ? Math.min(year, paymentTermYears) : year;
@@ -544,16 +588,18 @@ function extractCashValueRows(
       const piaH = pickClosestNumeric(row.items, layout.piaHighX || 0, layout.colTol, piaL ? piaL.x + 8 : undefined);
       const puaL = pickClosestNumeric(row.items, layout.puaLowX || 0, layout.colTol, piaH ? piaH.x + 8 : undefined);
       const puaH = pickClosestNumeric(row.items, layout.puaHighX || 0, layout.colTol, puaL ? puaL.x + 8 : undefined);
-      if (piaL !== null && piaH !== null) {
+      if (piaL && piaH && puaL && puaH) {
         dataRows.push({
           year,
           age,
           total_paid_myr: totalPaid,
-          low_scenario_myr: combined(piaL.val, puaL?.val ?? 0),
-          high_scenario_myr: combined(piaH.val, puaH?.val ?? 0),
+          low_scenario_myr: combined(piaL.val, puaL.val),
+          high_scenario_myr: combined(piaH.val, puaH.val),
           pia_high_myr: piaH.val,
-          pua_high_myr: puaH ? puaH.val : 0,
+          pua_high_myr: puaH.val,
         });
+      } else if (piaL || piaH || puaL || puaH) {
+        missing.push("Incomplete PIA/PUA cash value at year " + year);
       }
       continue;
     }
@@ -650,11 +696,47 @@ export function readMajestikIllustration(
   return { rows, maturity };
 }
 
-function printedBasicTotal(reader: PdfDocumentReader, basic: number | null, years: number | null) {
+// Cross-check a wrapped result against the separate cumulative contribution table.
+// Neither the sum nor an unreadable component is calculated here.
+function paidToDate(reader: Pick<PdfDocumentReader, "pageCount" | "readPageItems">, years: number) {
   for (let p = 2; p < reader.pageCount; p++) {
-    for (const t of reader.readPageItems(p)) {
-      const eq = t.text.match(/^RM\s*([\d,.]+)\s*[x×]\s*(\d+)\s*years?\s*=\s*RM\s*([\d,.]+)$/i);
-      if (eq && cleanNumber(eq[1]) === basic && Number(eq[2]) === years) return cleanNumber(eq[3]) ?? undefined;
+    const items = reader.readPageItems(p);
+    const header = items.find((t) => /^Paid to Date$/i.test(t.text));
+    if (!header || !items.some((t) => /^Contribution$/i.test(t.text) && Math.abs(t.x - header.x) < 4)) continue;
+    const year = items.find(
+      (t) => t.x < header.x && t.y < header.y && Number(t.text.match(/^(\d+)\s*\/\s*\d+$/)?.[1]) === years,
+    );
+    if (!year) continue;
+    const values = items.filter((t) => Math.abs(t.y - year.y) < 3 && t.x >= header.x - 10 && t.x < header.x + 45);
+    if (values.length === 1) return cleanNumber(values[0].text);
+  }
+}
+
+export function printedBasicTotal(
+  reader: Pick<PdfDocumentReader, "pageCount" | "readPageItems">,
+  basic: number | null,
+  years: number | null,
+) {
+  if (!basic || !years) return;
+  for (let p = 2; p < reader.pageCount; p++) {
+    const items = reader.readPageItems(p);
+    for (const t of items) {
+      const eq = t.text.match(/^RM\s*([\d,.]+)\s*[x×]\s*(\d+)\s*years?\s*=\s*RM\s*([\d,.]*)$/i);
+      if (!eq || cleanNumber(eq[1]) !== basic || Number(eq[2]) !== years) continue;
+      let printed = eq[3];
+      if (!printed) {
+        // The result wraps below the equation, with two other columns interleaved in reading order.
+        const below = items.filter((i) => Math.abs(i.x - t.x) < 3 && t.y - i.y > 3 && t.y - i.y <= 18);
+        if (below.length !== 1) return;
+        printed = below[0].text;
+        if (cleanNumber(printed) !== paidToDate(reader, years)) return;
+        if (
+          items.some((i) => i !== below[0] && Math.abs(i.y - below[0].y) < 3 && i.x > t.x && i.x < t.x + (t.width ?? 0))
+        )
+          return;
+      }
+      if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{2})?$/.test(printed)) return;
+      return cleanNumber(printed) ?? undefined;
     }
   }
 }
@@ -860,6 +942,7 @@ export async function parsePdfArrayBuffer(arrayBuffer: ArrayBuffer, filename?: s
     const isMajestik = /majestik/i.test(planName);
     const legendMap = parseNotesLegend(page2Items, page3Items);
     const benefitParsed = parseBenefitTable(page2Items, legendMap, planName);
+    missingFields.push(...benefitParsed.issues);
 
     const certTermRaw = getRightColumnField(p2Rows, /^Term\s+of\s+Certificate/i);
     const certTermNum = cleanNumber(certTermRaw);
@@ -930,7 +1013,7 @@ export async function parsePdfArrayBuffer(arrayBuffer: ArrayBuffer, filename?: s
         break;
       }
       const layout = detectCashValueLayout(items);
-      const collected = extractCashValueRows(items, layout, ageNum, paymentTermYears, annualResolved);
+      const collected = extractCashValueRows(items, layout, ageNum, paymentTermYears, annualResolved, missingFields);
       if (collected.length > 0) {
         const seenYears = new Set(collected.map((r) => r.year));
         const maxCont = Math.min(reader.pageCount, p + 4);
@@ -941,7 +1024,14 @@ export async function parsePdfArrayBuffer(arrayBuffer: ArrayBuffer, filename?: s
             .map((i) => i.text)
             .join(" ");
           if (/PRODUCT DISCLOSURE SHEET|BENEFIT TABLE/i.test(cpHead)) break;
-          const moreRows = extractCashValueRows(cpItems, layout, ageNum, paymentTermYears, annualResolved);
+          const moreRows = extractCashValueRows(
+            cpItems,
+            layout,
+            ageNum,
+            paymentTermYears,
+            annualResolved,
+            missingFields,
+          );
           if (moreRows.length === 0) break;
           for (const mr of moreRows) {
             if (!seenYears.has(mr.year)) {
@@ -1478,7 +1568,7 @@ export function mergeParsedFiles(parsedList: ParsedQuotation[]): ProposalState |
   const isMultiPlan = hasMultiplePlans(sorted);
 
   const presets: Record<number, string[]> = {
-    1: ["Option 1 - Recommended"],
+    1: ["Option 1"],
     2: ["Option A - Core", "Option B - Enhanced"],
     3: ["Option A - Core", "Option B - Balanced", "Option C - Max Shield"],
     4: ["Option A - Core", "Option B - Balanced", "Option C - Enhanced", "Option D - Max Shield"],
@@ -1504,7 +1594,7 @@ export function mergeParsedFiles(parsedList: ParsedQuotation[]): ProposalState |
     medical_annual_limit: item.medical_annual_limit || "",
     medical_deductible: item.medical_deductible || "",
     majestik_meta: item.majestik_meta || null,
-    recommended: idx === recIdx,
+    recommended: false,
     highlights: item.highlights || [],
     promo_note: "",
     riders: item.riders || [],

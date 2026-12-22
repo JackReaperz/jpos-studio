@@ -1,6 +1,8 @@
 export interface PdfTextItem {
   x: number;
   y: number;
+  width?: number;
+  height?: number;
   text: string;
 }
 
@@ -12,7 +14,7 @@ export interface PdfDocumentReader {
 
 interface OxideSpan {
   text?: string;
-  bbox?: { x: number; y: number };
+  bbox?: { x: number; y: number; width: number; height: number };
 }
 
 interface OxideDocInstance {
@@ -109,6 +111,8 @@ export async function openPdfWithOxide(arrayBuffer: ArrayBuffer): Promise<PdfDoc
         items.push({
           x: Math.round(sp.bbox.x * 10) / 10,
           y: Math.round(sp.bbox.y * 10) / 10,
+          width: sp.bbox.width,
+          height: sp.bbox.height,
           text,
         });
       }
