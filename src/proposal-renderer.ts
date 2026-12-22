@@ -1,4 +1,5 @@
 import { translate } from "./language";
+import { isCoverRow } from "./quote-edits";
 import { JPOS_BRAND_ASSETS } from "./brand-assets";
 import { buildComparisonMatrix, detectPlanTheme, hasMultiplePlans } from "./mpos-parser";
 import type {
@@ -451,6 +452,7 @@ function formatMatrixCell(rawVal: unknown, lang: DocLang): string {
   if (/^n\/?a$/i.test(s) || /^tidak\s*berkenaan$/i.test(s)) {
     return `<span class="gap-pill">${isBm ? "Tidak Berkenaan" : "N/A"}</span>`;
   }
+  if (!s || s === "-") return "—";
   if (isGapValue(s)) {
     return `<span class="gap-pill">${isBm ? "Tidak Termasuk" : "Not Included"}</span>`;
   }
@@ -509,10 +511,9 @@ function getVisibleOptionPairs(state: ProposalState): Array<{ opt: OptionItem; o
 
 export function coverageText(state: ProposalState, index: number) {
   const opt = state.options[index];
-  if (opt.plan_theme === "majestik") {
-    return state.matrix_rows.find((row) => /^Death (or|\/) (Total|TPD)/i.test(row.label))?.values[index] || "—";
-  }
-  return fmtRm(opt.sum_covered_myr);
+  const row = state.matrix_rows.find(isCoverRow);
+  if (row) return row.values[index]?.trim() || "—";
+  return opt.plan_theme === "majestik" ? "—" : fmtRm(opt.sum_covered_myr);
 }
 
 export function visibleProposal(state: ProposalState): ProposalState {
@@ -854,7 +855,7 @@ export function buildNanoBananaPrompt(state: ProposalState): string {
   matrixRows.slice(0, 6).forEach((row) => {
     const vals = (row.values || [])
       .slice(0, options.length)
-      .map((v) => (isGapValue(v) ? "Not Included" : v.replace(/\n/g, " / ")));
+      .map((v) => (!v?.trim() || v.trim() === "-" ? "Not specified" : v.replace(/\n/g, " / ")));
     gapRows.push(`- ${sanitizeNoEmDash(row.label).replace(/\n/g, " ")}: ${vals.join(" | ")}`);
   });
 
@@ -862,7 +863,7 @@ export function buildNanoBananaPrompt(state: ProposalState): string {
 
   return sanitizeNoEmDash(
     `Create a sleek, modern private-wealth insurance comparison poster in ${ratioDesc}.\n` +
-      `Style & Colors: Icon Legacy editorial design on Deep Ocean Teal (#071418) background with crisp hairline borders (#16343E), Icon Legacy Teal (#00A9B5) accents, Warm Amber/Gold (#F5A623) highlight badge on the recommended column, and clean Manrope + JetBrains Mono typography. Keep layout minimal with generous breathing space and zero clutter.\n` +
+      `Style & Colors: Icon Legacy editorial design on Deep Ocean Teal (#071418) background with crisp hairline borders (#16343E), Icon Legacy Teal (#00A9B5) accents, ${options.some(o => o.recommended) ? "Warm Amber/Gold (#F5A623) badge on the selected recommendation," : "no recommendation badge,"} and clean Manrope + JetBrains Mono typography. Keep layout minimal with generous breathing space and zero clutter.\n` +
       `Header: "ICON LEGACY | ${terms.operator.toUpperCase()}" | Title: "${sanitizeNoEmDash(state.client_name || "Client")}'s ${sanitizeNoEmDash(state.plan_name || "Protection")} Options" (${state.age ? `Age ${state.age}, ` : ""}${formatSmokerDisplay(state.smoker, false)}).\n` +
       `Side-by-Side Comparison Columns:\n${optLines.join("\n")}\n` +
       `Key Benefit & Gap Matrix Rows (highlight any "Not Included" cells subtly in muted gray and checkmarks in Teal):\n${gapRows.join("\n")}` +
@@ -879,7 +880,10 @@ function detectGapPitch(state: ProposalState, options: OptionItem[]): { en: stri
 
   for (const row of state.matrix_rows) {
     const vals = row.values || [];
-    if (isGapValue(vals[0]) && !isGapValue(vals[recIdx])) {
+    // Only compare explicitly confirmed benefits. Empty, N/A, costs and projections are not proof.
+    if (/^(Protection & Benefits|Benefit & Features|Medical & Hospitalization)$/i.test(row.section) &&
+        /^(not included|tidak termasuk|no|none)$/i.test(vals[0]?.trim()) &&
+        /^(included|termasuk|yes|✓)$/i.test(vals[recIdx]?.trim())) {
       const feat = sanitizeNoEmDash(row.label || "extra protection").replace(/\n/g, " ");
       return {
         en: `\n\nQuick heads-up: ${baseLabel} leaves out ${feat}, whereas ${recLabel} already covers it.`,

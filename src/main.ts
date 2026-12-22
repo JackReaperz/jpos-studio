@@ -7,7 +7,8 @@ import { optionsEditor, matrixEditor, notesEditor } from "./editors";
 import { exportPoster, renderPoster } from "./poster";
 import { importQuotes } from "./import";
 import { askForPasswords, parseFilesWithUnlock } from "./unlock";
-import { dailyEstimate, multiply } from "./money";
+import { dailyEstimate } from "./money";
+import { editAmounts, editCell, isCoverRow } from "./quote-edits";
 import { safeParse } from "valibot";
 import { proposalSchema } from "./model";
 import { buildCashValueRowsForYears, buildComparisonMatrix, sortQuotations } from "./mpos-parser";
@@ -254,7 +255,7 @@ function updateSpotlight() {
       : "";
 
   el("present-sheet-host")
-    .querySelectorAll<HTMLElement>("[data-col-idx]")
+    .querySelectorAll<HTMLElement>("[data-col-idx]:not([data-merged])")
     .forEach((cell) => {
       const focused = Number(cell.dataset.colIdx) === spotlightColIdx;
       cell.classList.toggle("is-spotlight-col", focused);
@@ -563,26 +564,7 @@ el("options-list").addEventListener("input", (e) => {
   const raw = target.value;
   const opt = state.options[i];
   if (key === "monthly_myr" || key === "annual_myr" || key === "sum_covered_myr") {
-    const derived = () =>
-      buildComparisonMatrix(state.options, state.product_line, state.coverage_term, false, null, state.plan_name);
-    const prior = derived();
-    opt[key] = raw === "" ? "" : Number(raw);
-    if (key === "monthly_myr" && opt.plan_theme !== "majestik") {
-      const m = Number(raw);
-      const ann: number | "" = raw === "" || !Number.isFinite(m) ? "" : multiply(raw, 12);
-      opt.annual_myr = ann;
-      const annInput = el("options-list").querySelector<HTMLInputElement>(
-        `input[data-opt="${i}"][data-key="annual_myr"]`,
-      );
-      if (annInput) annInput.value = String(ann);
-    }
-    const updated = derived();
-    for (const row of state.matrix_rows) {
-      const label = row.label.replace("Death / Total", "Death or Total");
-      const pos = prior.findIndex((r) => r.label === label && r.section === row.section);
-      if (pos >= 0 && row.values[i] === prior[pos].values[i] && updated[pos]?.label === label)
-        row.values[i] = updated[pos].values[i];
-    }
+    editAmounts(state, i, { [key]: raw === "" ? "" : Number(raw) });
     renderMatrixEditor();
   } else if (key === "label") {
     opt.label = raw;
@@ -611,7 +593,7 @@ el("options-list").addEventListener("click", (e) => {
   }
   const recIdx = target.dataset.rec;
   if (recIdx !== undefined) {
-    state.options.forEach((o, i) => (o.recommended = i === Number(recIdx)));
+    state.options.forEach((o, i) => (o.recommended = i === Number(recIdx) && (target as HTMLInputElement).checked));
     renderOptionsEditor();
     renderPreview();
     return;
@@ -641,7 +623,6 @@ el("options-list").addEventListener("click", (e) => {
     (state.matrix_rows || []).forEach((r) => {
       if (Array.isArray(r.values)) r.values.splice(i, 1);
     });
-    if (!state.options.some((o) => o.recommended)) state.options[0].recommended = true;
     renderOptionsEditor();
     renderMatrixEditor();
     renderPreview();
@@ -654,15 +635,15 @@ el("btn-add-option").addEventListener("click", () => {
   const letters = ["A", "B", "C", "D", "E"];
   state.options.push({
     label: `Option ${letters[idx]}`,
-    sum_covered_myr: 300000,
-    monthly_myr: 320,
-    annual_myr: 3840,
+    sum_covered_myr: "",
+    monthly_myr: "",
+    annual_myr: "",
     recommended: false,
     highlights: [],
   });
   (state.matrix_rows || []).forEach((r) => {
     r.values = r.values || [];
-    r.values.push("");
+    r.values.push("N/A");
   });
   renderOptionsEditor();
   renderMatrixEditor();
@@ -682,7 +663,8 @@ el("matrix-edit-list").addEventListener("input", (e) => {
     row.label = target.value;
   } else if (target.dataset.mxCol !== undefined) {
     row.values = row.values || [];
-    row.values[Number(target.dataset.mxCol)] = target.value.replace(/\s*\|\s*/g, "\n");
+    editCell(state, row, Number(target.dataset.mxCol), target.value.replace(/\s*\|\s*/g, "\n"));
+    if (isCoverRow(row)) renderOptionsEditor();
   }
   renderPreview();
 });
@@ -943,7 +925,7 @@ el("btn-present-zreset").addEventListener("click", () => renderPresentSheet());
 
 el("present-sheet-host").addEventListener("click", (e) => {
   const cellEl = (e.target as HTMLElement).closest<HTMLElement>("[data-col-idx]");
-  if (!cellEl) return;
+  if (!cellEl || cellEl.hasAttribute("data-merged")) return;
   const idx = Number(cellEl.dataset.colIdx);
   if (!Number.isFinite(idx)) return;
   spotlightColIdx = spotlightColIdx === idx ? null : idx;
@@ -1083,7 +1065,7 @@ function buildBlankState(): ProposalState {
     custom_fields: [],
     parse_warnings: [],
     options: [
-      { label: "Option A", monthly_myr: "", annual_myr: "", sum_covered_myr: "", recommended: true, highlights: [] },
+      { label: "Option A", monthly_myr: "", annual_myr: "", sum_covered_myr: "", recommended: false, highlights: [] },
     ],
     matrix_rows: [],
   };

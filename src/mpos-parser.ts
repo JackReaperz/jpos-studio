@@ -1559,7 +1559,7 @@ export function mergeParsedFiles(parsedList: ParsedQuotation[]): ProposalState |
   const isMultiPlan = hasMultiplePlans(sorted);
 
   const presets: Record<number, string[]> = {
-    1: ["Option 1 - Recommended"],
+    1: ["Option 1"],
     2: ["Option A - Core", "Option B - Enhanced"],
     3: ["Option A - Core", "Option B - Balanced", "Option C - Max Shield"],
     4: ["Option A - Core", "Option B - Balanced", "Option C - Enhanced", "Option D - Max Shield"],
@@ -1585,7 +1585,7 @@ export function mergeParsedFiles(parsedList: ParsedQuotation[]): ProposalState |
     medical_annual_limit: item.medical_annual_limit || "",
     medical_deductible: item.medical_deductible || "",
     majestik_meta: item.majestik_meta || null,
-    recommended: idx === recIdx,
+    recommended: false,
     highlights: item.highlights || [],
     promo_note: "",
     riders: item.riders || [],
