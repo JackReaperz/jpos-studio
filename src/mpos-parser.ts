@@ -694,11 +694,47 @@ export function readMajestikIllustration(
   return { rows, maturity };
 }
 
-function printedBasicTotal(reader: PdfDocumentReader, basic: number | null, years: number | null) {
+// Cross-check a wrapped result against the separate cumulative contribution table.
+// Neither the sum nor an unreadable component is calculated here.
+function paidToDate(reader: Pick<PdfDocumentReader, "pageCount" | "readPageItems">, years: number) {
   for (let p = 2; p < reader.pageCount; p++) {
-    for (const t of reader.readPageItems(p)) {
-      const eq = t.text.match(/^RM\s*([\d,.]+)\s*[x×]\s*(\d+)\s*years?\s*=\s*RM\s*([\d,.]+)$/i);
-      if (eq && cleanNumber(eq[1]) === basic && Number(eq[2]) === years) return cleanNumber(eq[3]) ?? undefined;
+    const items = reader.readPageItems(p);
+    const header = items.find((t) => /^Paid to Date$/i.test(t.text));
+    if (!header || !items.some((t) => /^Contribution$/i.test(t.text) && Math.abs(t.x - header.x) < 4)) continue;
+    const year = items.find(
+      (t) => t.x < header.x && t.y < header.y && Number(t.text.match(/^(\d+)\s*\/\s*\d+$/)?.[1]) === years,
+    );
+    if (!year) continue;
+    const values = items.filter((t) => Math.abs(t.y - year.y) < 3 && t.x >= header.x - 10 && t.x < header.x + 45);
+    if (values.length === 1) return cleanNumber(values[0].text);
+  }
+}
+
+export function printedBasicTotal(
+  reader: Pick<PdfDocumentReader, "pageCount" | "readPageItems">,
+  basic: number | null,
+  years: number | null,
+) {
+  if (!basic || !years) return;
+  for (let p = 2; p < reader.pageCount; p++) {
+    const items = reader.readPageItems(p);
+    for (const t of items) {
+      const eq = t.text.match(/^RM\s*([\d,.]+)\s*[x×]\s*(\d+)\s*years?\s*=\s*RM\s*([\d,.]*)$/i);
+      if (!eq || cleanNumber(eq[1]) !== basic || Number(eq[2]) !== years) continue;
+      let printed = eq[3];
+      if (!printed) {
+        // The result wraps below the equation, with two other columns interleaved in reading order.
+        const below = items.filter((i) => Math.abs(i.x - t.x) < 3 && t.y - i.y > 3 && t.y - i.y <= 18);
+        if (below.length !== 1) return;
+        printed = below[0].text;
+        if (cleanNumber(printed) !== paidToDate(reader, years)) return;
+        if (
+          items.some((i) => i !== below[0] && Math.abs(i.y - below[0].y) < 3 && i.x > t.x && i.x < t.x + (t.width ?? 0))
+        )
+          return;
+      }
+      if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{2})?$/.test(printed)) return;
+      return cleanNumber(printed) ?? undefined;
     }
   }
 }
