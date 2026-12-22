@@ -1,3 +1,4 @@
+import { setPlanTitle } from "./proposal-renderer";
 import type { ProposalState } from "./types";
 
 const SPLITTER_KEY = "jpos_editor_ratio_v1";
@@ -17,31 +18,37 @@ export function initSplitter(onResize: () => void): void {
   const splitter = document.getElementById("workspace-splitter");
   if (!workspace || !splitter) return;
 
-  const applyRatio = (ratio: number | null) => {
+  let ratio: number | null = null;
+  const applyRatio = () => {
     if (ratio === null || window.innerWidth <= 760) {
       workspace.style.removeProperty("--editor-col");
       return;
     }
     const rect = workspace.getBoundingClientRect();
-    const usable = Math.max(400, rect.width - 24);
-    const px = Math.round(Math.min(usable * 0.62, Math.max(280, usable * ratio)));
+    const px = Math.round(Math.max(280, rect.width * Math.min(0.62, ratio)));
     workspace.style.setProperty("--editor-col", `${px}px`);
   };
 
   try {
     const saved = Number(localStorage.getItem(SPLITTER_KEY));
-    if (Number.isFinite(saved) && saved >= 0.2 && saved <= 0.62) {
-      applyRatio(saved);
-    }
+    // Older builds saved the ratio against a narrower width, sometimes exceeding 62%.
+    if (saved > 0 && saved <= 1) ratio = saved;
   } catch {
     // Ignore
   }
+
+  applyRatio();
+  window.addEventListener("resize", () => {
+    applyRatio();
+    onResize();
+  });
 
   let dragging = false;
   let lastTap = 0;
 
   const resetWidth = () => {
-    workspace.style.removeProperty("--editor-col");
+    ratio = null;
+    applyRatio();
     try {
       localStorage.removeItem(SPLITTER_KEY);
     } catch {
@@ -70,11 +77,8 @@ export function initSplitter(onResize: () => void): void {
   splitter.addEventListener("pointermove", (e) => {
     if (!dragging) return;
     const rect = workspace.getBoundingClientRect();
-    const minPx = 280;
-    const maxPx = Math.max(minPx, Math.round(rect.width * 0.62));
-    const px = Math.round(Math.min(maxPx, Math.max(minPx, e.clientX - rect.left - 14)));
-    workspace.style.setProperty("--editor-col", `${px}px`);
-    const ratio = px / Math.max(1, rect.width - 24);
+    ratio = Math.min(0.62, Math.max(280, e.clientX - rect.left - 14) / rect.width);
+    applyRatio();
     try {
       localStorage.setItem(SPLITTER_KEY, ratio.toFixed(4));
     } catch {
@@ -256,7 +260,7 @@ export function initQuickEdit(getState: () => ProposalState, onCommit: () => voi
       titleEl.textContent = "Edit Plan Title";
       bodyEl.innerHTML = `<label>Plan Name<input type="text" id="qe-in-val" value="${escAttr(state.plan_name || "")}" /></label>`;
       commitFn = () => {
-        state.plan_name = (document.getElementById("qe-in-val") as HTMLInputElement).value.trim();
+        setPlanTitle(state, (document.getElementById("qe-in-val") as HTMLInputElement).value.trim());
       };
     } else if (kind === "advisor_note") {
       titleEl.textContent = "Edit Best Advice";

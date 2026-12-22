@@ -144,6 +144,7 @@ export interface ProposalState {
   plan_name: string;
   plan_theme: PlanThemeId;
   is_multi_plan?: boolean;
+  comparison_title?: string;
   plan_type_label?: string;
   payment_term: string;
   coverage_term: string;

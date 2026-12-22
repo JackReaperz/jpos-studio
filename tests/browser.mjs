@@ -1,3 +1,4 @@
+import { verifyWorkspace } from "./workspace.mjs";
 import { parsePdfArrayBuffer, readMajestikIllustration } from "../src/mpos-parser.ts";
 import { openPdfWithOxide } from "../src/pdf-engine.ts";
 import { chromium } from "playwright-core";
@@ -10,12 +11,13 @@ const server = await preview({ preview: { host: "127.0.0.1", port: 0, open: fals
 let browser;
 try {
   browser = await chromium.launch({ channel: "chrome", headless: true });
+  await verifyWorkspace(browser, "http://127.0.0.1:" + server.httpServer.address().port + "/");
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 2 });
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (err) => errors.push(err.message));
   page.setDefaultTimeout(10000);
-  await page.goto("http://127.0.0.1:" + server.httpServer.address().port + "/?sample=1");
+  await page.goto("http://127.0.0.1:" + server.httpServer.address().port + "/?sample=1&notour=1");
   await page.waitForSelector("#tab-sheet .proposal-sheet");
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   await context.setOffline(true);
@@ -266,12 +268,21 @@ try {
       await page.locator('[data-del-opt="' + i + '"]').evaluate((b) => b.click());
     assert.equal(await page.locator(".file-chip").count(), 1);
     assert.ok(!/PELBAGAI|MULTI-PLAN/.test(await heading()));
+    const singleHeading = await heading();
     await upload([inputs[1]], 2);
     assert.equal(await page.locator(".file-chip").count(), 2);
     assert.ok(/PELBAGAI|MULTI-PLAN/.test(await heading()));
+    await page.locator("#btn-quick-edit").click();
+    await page.locator("#tab-sheet .spb-title").click();
+    await page.locator("#qe-in-val").fill("Client choices");
+    await page.locator("#btn-qe-save").click();
+    assert.equal(await heading(), "CLIENT CHOICES");
+    assert.equal(await page.locator("#f-plan-name").inputValue(), "Client choices");
     await page.locator('[data-toggle-hide="1"]').evaluate((b) => b.click());
-    assert.ok(!/PELBAGAI|MULTI-PLAN/.test(await heading()));
+    assert.equal(await heading(), singleHeading);
     await page.locator('[data-toggle-hide="1"]').evaluate((b) => b.click());
+    assert.equal(await heading(), "CLIENT CHOICES");
+    await page.locator("#f-plan-name").fill("");
     assert.ok(/PELBAGAI|MULTI-PLAN/.test(await heading()));
     await page.locator('[data-toggle-hide="1"]').evaluate((b) => b.click());
     const headingA = await heading();

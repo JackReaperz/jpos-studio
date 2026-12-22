@@ -5,7 +5,7 @@ import { SAMPLE_STATE } from "../src/sample";
 import { proposalSchema } from "../src/model";
 import { multiply, monthly } from "../src/money";
 import { buildCashValueRowsForYears } from "../src/mpos-parser";
-import { buildSummarySheetHtml, buildWhatsAppPitches } from "../src/proposal-renderer";
+import { buildSummarySheetHtml, buildWhatsAppPitches, setPlanTitle, visiblePlan } from "../src/proposal-renderer";
 import { wordBlob } from "../src/docx-exporter";
 
 test("existing three-option sample round-trips as a draft", () => {
@@ -40,4 +40,27 @@ test("Word exporter produces a document for both sample layouts", async () => {
     assert.ok(bytes.includes("word/document.xml"));
     assert.ok(bytes.includes("word/media/"));
   }
+});
+
+test("the comparison heading follows visible plans after a draft is restored", () => {
+  const draft = structuredClone(SAMPLE_STATE);
+  draft.options[0].plan_name = "i-Great Nova";
+  draft.is_multi_plan = true;
+  draft.plan_theme = "multi";
+  draft.plan_name = "Multi-Plan Takaful Comparison";
+  const heading = () => buildSummarySheetHtml(draft).match(/class="spb-title"[^>]*>([^<]+)/)?.[1];
+  assert.equal(heading(), "MULTI-PLAN TAKAFUL COMPARISON");
+  setPlanTitle(draft, "Your comparison");
+  assert.equal(heading(), "YOUR COMPARISON");
+  draft.options[0].hidden = true;
+  Object.assign(draft, visiblePlan(draft));
+  assert.match(heading() ?? "", /^I-GREAT EVO/);
+  const restored = parse(proposalSchema, draft);
+  restored.options[0].hidden = false;
+  Object.assign(restored, visiblePlan(restored));
+  assert.equal(restored.plan_name, "Your comparison");
+  restored.doc_lang = "bm";
+  assert.match(buildSummarySheetHtml(restored), /YOUR COMPARISON/);
+  setPlanTitle(restored, "");
+  assert.match(buildSummarySheetHtml(restored), /PERBANDINGAN PELBAGAI PELAN TAKAFUL/);
 });
