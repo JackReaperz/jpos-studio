@@ -735,11 +735,10 @@ export function autoFitSheet(sheetEl: HTMLElement | null): boolean {
   sheetEl.style.setProperty("--fit-scale", "1");
   sheetEl.style.setProperty("--fit-pad", "1");
 
-  // 1. If content overflows, tighten padding first, then gently scale font (keeping readable >= 0.78)
-  if (sheetEl.scrollHeight - sheetEl.clientHeight > 2) {
-    for (let step = 0; step < 22; step++) {
-      const overflow = sheetEl.scrollHeight - sheetEl.clientHeight;
-      if (overflow <= 2) break;
+  const fits = () => sheetEl.scrollHeight <= sheetEl.clientHeight && sheetEl.scrollWidth <= sheetEl.clientWidth;
+  // Spend whitespace before reducing type. Dense five-plan comparisons need a final compact pass.
+  if (!fits()) {
+    for (let step = 0; step < 22 && !fits(); step++) {
       if (padScale > 0.62) {
         padScale = Math.max(0.56, Math.round((padScale - 0.04) * 1000) / 1000);
       } else {
@@ -749,7 +748,11 @@ export function autoFitSheet(sheetEl: HTMLElement | null): boolean {
       sheetEl.style.setProperty("--fit-scale", String(scale));
       sheetEl.style.setProperty("--fit-pad", String(padScale));
     }
-    return true;
+    for (const pad of [0.44, 0.36, 0.28, 0.20, 0.14]) {
+      if (fits()) break;
+      sheetEl.style.setProperty("--fit-pad", String(pad));
+    }
+    return fits();
   }
 
   // 2. If content is sparse (< 84% of A4 height), gently scale up font & padding for crisp readability
@@ -763,7 +766,7 @@ export function autoFitSheet(sheetEl: HTMLElement | null): boolean {
         const nextPad = Math.min(1.18, Math.round((padScale + 0.035) * 1000) / 1000);
         sheetEl.style.setProperty("--fit-scale", String(nextScale));
         sheetEl.style.setProperty("--fit-pad", String(nextPad));
-        if (sheetEl.scrollHeight - sheetEl.clientHeight > 2) {
+        if (!fits()) {
           sheetEl.style.setProperty("--fit-scale", String(scale));
           sheetEl.style.setProperty("--fit-pad", String(padScale));
           break;
@@ -773,7 +776,7 @@ export function autoFitSheet(sheetEl: HTMLElement | null): boolean {
       }
     }
   }
-  return true;
+  return fits();
 }
 
 export function preparePrintRoot(state: ProposalState): void {
@@ -796,9 +799,10 @@ function fitPrintSheet(printRoot: HTMLElement) {
   const printSheet = printRoot.querySelector<HTMLElement>(".proposal-sheet");
   if (printSheet) {
     if (liveSheet && liveSheet.clientHeight > 0) {
-      autoFitSheet(liveSheet);
+      const fits = autoFitSheet(liveSheet);
       printSheet.style.setProperty("--fit-scale", liveSheet.style.getPropertyValue("--fit-scale") || "1");
       printSheet.style.setProperty("--fit-pad", liveSheet.style.getPropertyValue("--fit-pad") || "1");
+      return fits;
     } else {
       const probe = document.createElement("div");
       probe.style.cssText = "position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none;";
@@ -806,9 +810,11 @@ function fitPrintSheet(printRoot: HTMLElement) {
       document.body.appendChild(probe);
       const probeSheet = probe.querySelector<HTMLElement>(".proposal-sheet");
       if (probeSheet) {
-        autoFitSheet(probeSheet);
+        const fits = autoFitSheet(probeSheet);
         printSheet.style.setProperty("--fit-scale", probeSheet.style.getPropertyValue("--fit-scale") || "1");
         printSheet.style.setProperty("--fit-pad", probeSheet.style.getPropertyValue("--fit-pad") || "1");
+        probe.remove();
+        return fits;
       }
       probe.remove();
     }
@@ -820,7 +826,12 @@ export async function exportPdf(state: ProposalState): Promise<void> {
   const logos = document.querySelectorAll<HTMLImageElement>("#print-root img");
   await Promise.all([document.fonts.ready, ...Array.from(logos, (logo) => logo.decode().catch(() => undefined))]);
   const root = document.getElementById("print-root");
-  if (root) fitPrintSheet(root);
+  if (!root || !fitPrintSheet(root)) {
+    window.alert(state.doc_lang === "bm"
+      ? "Perbandingan melebihi satu halaman A4. Tukar orientasi atau kurangkan baris sebelum mencetak."
+      : "This comparison exceeds one A4 page. Switch orientation or reduce the number of rows before printing.");
+    return;
+  }
   window.print();
 }
 

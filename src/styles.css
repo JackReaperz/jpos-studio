@@ -598,6 +598,7 @@ body.wide-preview .editor-pane {
 
 /* ==================== PRINTABLE A4 CLIENT PROPOSAL MATRIX SHEET ==================== */
 .proposal-sheet {
+  overflow-wrap: anywhere;
   --fit-scale: 1;
   --fit-pad: 1;
   --th-banner-bg: #073B42;
@@ -992,7 +993,8 @@ td.is-rec-col { background: var(--th-row-tint); }
     margin: 0 !important;
     page-break-after: avoid !important;
     break-after: avoid !important;
-    overflow: hidden !important;
+    /* Native browser printing must not discard rows even if the in-app check is bypassed. */
+    overflow: visible !important;
   }
 }
 .cv-year-bar {
