@@ -219,7 +219,12 @@ function scaleSheetToViewport(): void {
   const sheet = box.querySelector<HTMLElement>(".proposal-sheet");
   if (!vp || !sheet || vp.clientWidth === 0) return;
   sheet.style.transform = "";
-  autoFitSheet(sheet);
+  const fits = autoFitSheet(sheet);
+  const warning = el("sheet-overflow");
+  warning.hidden = fits;
+  warning.textContent = fits ? "" : state.doc_lang === "bm"
+    ? "Melebihi satu halaman A4. Tukar orientasi atau kurangkan baris."
+    : "Exceeds one A4 page. Change orientation or reduce rows.";
   const availW = Math.max(300, vp.clientWidth - 48);
   const availH = Math.max(380, vp.clientHeight - 36);
   const rawW = sheet.offsetWidth;
@@ -1132,6 +1137,7 @@ document.querySelectorAll<HTMLButtonElement>(".tab-btn").forEach((btn) => {
     activeTab = (btn.dataset.tab as "sheet" | "poster" | "pitch") || "sheet";
     document.querySelectorAll<HTMLButtonElement>(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
     el("tab-sheet-wrap").classList.toggle("hidden", activeTab !== "sheet");
+    if (activeTab !== "sheet") el("sheet-overflow").hidden = true;
     el("tab-poster").classList.toggle("hidden", activeTab !== "poster");
     el("tab-pitch").classList.toggle("hidden", activeTab !== "pitch");
     if (activeTab === "sheet") scaleSheetToViewport();
