@@ -21,6 +21,7 @@ export function wordBlob(state: Proposal) {
       .feat-col,.sec-divider-row td {text-align:left;font-weight:bold;background-color:${theme.featBg}}
       .sec-divider-row td {background-color:${theme.secBg};color:${theme.secText}}
       .rec-tag {font-size:7pt;font-weight:bold}
+      .opt-th-yr {font-size:8.5pt;font-weight:bold}
       .sheet-footer,.sheet-pillars-strip,.brand-contact-slot {font-size:7pt}
       .sheet-takeaway-strip {font-weight:bold;color:#834107}
     `,

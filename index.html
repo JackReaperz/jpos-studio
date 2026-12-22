@@ -32,6 +32,7 @@
             <button type="button" class="seg-btn active" id="btn-lang-en" data-lang-opt="en">EN</button>
             <button type="button" class="seg-btn" id="btn-lang-bm" data-lang-opt="bm">BM</button>
           </div>
+          <button type="button" id="btn-open-profiles" class="btn btn-profile" title="Switch Agent Profile or Shared PC Mode">Profile</button>
           <button type="button" id="btn-open-quotes" class="btn">Quotes</button>
           <button type="button" id="btn-present" class="btn btn-present">Present</button>
           <button type="button" id="btn-export-docx" class="btn btn-amber">Word</button>
@@ -54,9 +55,12 @@
                 </div>
               </div>
               <div class="more-divider"></div>
+              <button type="button" id="btn-open-help" class="more-item">? Help &amp; Quick Tour</button>
               <button type="button" id="btn-share-docx" class="more-item">Share Word (.docx) via iPad / OS</button>
               <button type="button" id="btn-load-sample" class="more-item">Load Sample (3-Option Evo)</button>
               <button type="button" id="btn-reset-all" class="more-item more-danger">Reset All...</button>
+              <div class="more-divider"></div>
+              <div id="more-version-label" class="more-version">JPOS Studio</div>
             </div>
           </details>
         </div>
@@ -206,7 +210,7 @@
               </div>
             </div>
             <div class="form-grid">
-              <div class="field"><label for="f-advisor-name">Advisor Name</label><input type="text" id="f-advisor-name" placeholder="Jay" /></div>
+              <div class="field"><label for="f-advisor-name">Advisor Name</label><input type="text" id="f-advisor-name" placeholder="Your Name" /></div>
               <div class="field"><label for="f-agency-phone">Agency Phone</label><input type="text" id="f-agency-phone" /></div>
               <div class="field full"><label for="f-agency-address">Office Address</label><input type="text" id="f-agency-address" /></div>
             </div>
@@ -284,7 +288,7 @@
             <div class="field full">
               <label for="f-concept-frame">Advisory Concept Frame (Icon Legacy Notion Hub)</label>
               <select id="f-concept-frame">
-                <option value="">Custom / Keep Current Takeaway</option>
+                <option value="">Custom / Keep Current Advice</option>
                 <option value="circle_of_life">Circle of Life (Protect What Your Income Supports)</option>
                 <option value="med_protect">Medical Protection (Protect Savings From Hospital Bills)</option>
                 <option value="emergency_vs_takaful">Emergency Fund vs Takaful (Different Jobs for Savings &amp; Cover)</option>
@@ -300,7 +304,7 @@
               </select>
             </div>
             <div class="field full">
-              <label for="f-advisor-note">Jay's Takeaway (Optional on PDF/Word)</label>
+              <label for="f-advisor-note">Best Advice (Optional on PDF/Word)</label>
               <textarea id="f-advisor-note"></textarea>
             </div>
             <div class="field">
@@ -313,7 +317,11 @@
             </div>
           </div>
         </details>
+
+        <footer id="editor-version-footer" class="editor-version-footer">JPOS Studio · Offline &amp; PDPA-Safe</footer>
       </section>
+
+      <div id="workspace-splitter" class="workspace-splitter" role="separator" aria-orientation="vertical" aria-label="Resize editor and preview" tabindex="0"></div>
 
       <!-- RIGHT LIVE PREVIEW PANE -->
       <section class="preview-pane" id="preview-pane">
@@ -324,6 +332,7 @@
             <button type="button" class="tab-btn" data-tab="pitch">WhatsApp Pitches (EN + BM)</button>
           </div>
           <div class="preview-bar-right">
+            <button type="button" id="btn-quick-edit" class="btn btn-sm" aria-pressed="false" title="Tap items on the preview to edit directly">Quick Edit</button>
             <div class="segmented" id="zoom-step-seg" aria-label="Manual zoom">
               <button type="button" class="seg-btn" id="btn-zoom-out" title="Zoom Out">-</button>
               <button type="button" class="seg-btn" id="btn-zoom-reset" title="Reset Zoom">100%</button>
@@ -471,6 +480,132 @@
       <button type="button" id="btn-confirm-reset" class="btn btn-danger">Yes, Reset Workspace</button>
     </div>
   </dialog>
+
+  <!-- Smart Batch Unlock (one dialog for every locked PDF) -->
+  <dialog id="unlock-dialog" class="jpos-dialog">
+    <div class="dlg-head">
+      <div>
+        <div class="sec-kicker">PASSWORD PROTECTED PDF</div>
+        <h3 class="sec-title">Unlock your quotations</h3>
+      </div>
+    </div>
+    <div class="dlg-save-row">
+      <input type="password" id="f-unlock-all" placeholder="Same password for all locked files" autocomplete="off" />
+      <button type="button" id="btn-unlock-all" class="btn btn-primary">Unlock All</button>
+    </div>
+    <div id="unlock-list" class="unlock-list"></div>
+    <p class="dlg-copy">Passwords stay in memory only for this session and are never saved or uploaded.</p>
+    <div class="dlg-actions">
+      <button type="button" id="btn-unlock-cancel" class="btn">Cancel Import</button>
+      <button type="button" id="btn-unlock-done" class="btn btn-primary">Continue</button>
+    </div>
+  </dialog>
+
+  <!-- Agent Profiles & Shared PC Modal (<dialog>) -->
+  <dialog id="profiles-dialog" class="jpos-dialog">
+    <div class="dlg-head">
+      <div>
+        <div class="sec-kicker">AGENT PROFILES &amp; SHARED PC</div>
+        <h3 class="sec-title">Switch Advisor Profile</h3>
+      </div>
+      <button type="button" id="btn-close-profiles" class="btn btn-sm">Close</button>
+    </div>
+    <p class="dlg-copy">Each profile keeps its own Advisor Name, Phone, Address, Logos, active quote, and offline Quotes Library.</p>
+    <label class="toggle-row shared-pc-row">
+      <input type="checkbox" id="f-shared-pc-mode" />
+      <span><strong>Auto-clear client quote on page reload</strong> (Shared PC Mode: keeps profile branding ready, always opens clean)</span>
+    </label>
+    <div id="profiles-list" class="saved-quotes-list" style="margin-bottom:12px;"></div>
+    <div class="profile-form">
+      <div class="sec-kicker" style="margin-bottom:6px;">CREATE OR UPDATE PROFILE</div>
+      <div class="dlg-save-row">
+        <input type="text" id="f-prof-label" placeholder="Profile Name (e.g. Sarah - Icon Legacy)" />
+        <input type="text" id="f-prof-advisor" placeholder="Advisor Name on Proposals" />
+      </div>
+      <div class="dlg-save-row">
+        <input type="text" id="f-prof-phone" placeholder="Agency Phone" />
+        <button type="button" id="btn-save-profile" class="btn btn-primary">Save Profile</button>
+      </div>
+    </div>
+    <div class="dlg-actions" style="margin-top:12px;justify-content:space-between;flex-wrap:wrap;">
+      <button type="button" id="btn-guest-session" class="btn">Shared PC: Start Blank Guest Session</button>
+      <button type="button" id="btn-done-profiles" class="btn btn-primary">Done</button>
+    </div>
+  </dialog>
+
+  <!-- First-Time Help & Quick Tour Modal (<dialog>) -->
+  <dialog id="help-dialog" class="jpos-dialog jpos-dialog-lg">
+    <div class="dlg-head">
+      <div>
+        <div class="sec-kicker">WELCOME TO JPOS STUDIO</div>
+        <h3 class="sec-title">Build Clean Client Proposals in 2 Minutes!</h3>
+      </div>
+      <button type="button" id="btn-close-help-x" class="btn btn-sm">Close</button>
+    </div>
+    <div class="help-tabs" role="tablist">
+      <button type="button" class="help-tab active" data-help-tab="0" role="tab" aria-selected="true">1. Quick Start</button>
+      <button type="button" class="help-tab" data-help-tab="1" role="tab" aria-selected="false">2. Present Mode</button>
+      <button type="button" class="help-tab" data-help-tab="2" role="tab" aria-selected="false">3. WhatsApp &amp; Exports</button>
+      <button type="button" class="help-tab" data-help-tab="3" role="tab" aria-selected="false">4. Pro Tips &amp; App</button>
+    </div>
+    <div class="help-panels">
+      <div class="help-panel" data-help-panel="0">
+        <p class="help-lead">You are all set to turn Great Eastern MPOS PDFs into crisp, side-by-side proposals in seconds!</p>
+        <ul class="help-list">
+          <li><strong>Step 1: Drop 1 to 5 MPOS PDFs</strong> into the upload box. Everything runs 100% locally on your device with zero cloud upload (PDPA-safe).</li>
+          <li><strong>Password-protected PDFs?</strong> No problem! Drop them straight in and unlock them in one quick screen.</li>
+          <li><strong>Step 2: Auto-Magic Layout.</strong> Plan colors, riders, deductibles, and cash values are matched automatically.</li>
+          <li><strong>Step 3: Present or Export.</strong> Tap <em>Present</em> for face-to-face meetings or export to PDF, Word, or WhatsApp!</li>
+        </ul>
+        <div class="help-cta-box">
+          <span>Want to see it in action right now without a PDF?</span>
+          <button type="button" id="btn-help-load-sample" class="btn btn-primary btn-sm">Load 3-Option Sample Quote</button>
+        </div>
+      </div>
+      <div class="help-panel hidden" data-help-panel="1">
+        <p class="help-lead">Designed for fast, under-10-minute face-to-face presentations on your iPad or laptop!</p>
+        <ul class="help-list">
+          <li><strong>Fullscreen Focus:</strong> Tap <em>Present</em> in the top bar to hide the editor and put the proposal front and center.</li>
+          <li><strong>Pinch to Zoom:</strong> Smoothly zoom into any benefit row or cash value figure with two fingers.</li>
+          <li><strong>Tap-to-Spotlight + Daily Cost:</strong> Tap any option column to highlight it and reveal its easy-to-grasp <strong>RM/day</strong> estimate.</li>
+          <li><strong>Live Controls:</strong> Switch <strong>EN / BM</strong> or <strong>Portrait / Landscape</strong> on the spot, or use <strong>Hide Column</strong> in Step 3 to pace the conversation.</li>
+        </ul>
+      </div>
+      <div class="help-panel hidden" data-help-panel="2">
+        <p class="help-lead">Send polished follow-ups your prospects can actually read on their phone!</p>
+        <ul class="help-list">
+          <li><strong>1-Page A4 PDF &amp; Editable Word (.docx):</strong> Export directly from the top bar, or share straight from iPad via the <code>&#8943;</code> menu.</li>
+          <li><strong>Offline WhatsApp PNG Poster:</strong> Switch to the <em>WhatsApp PNG</em> tab for a clean visual card ready to drop into chat.</li>
+          <li><strong>Ready-to-Send EN &amp; BM Pitches:</strong> Grab pre-written WhatsApp messages in the <em>WhatsApp Pitches</em> tab.</li>
+          <li><strong>Save Your Branding Once:</strong> Open <strong>Profile</strong> in the top bar (or Step 2) to save your Name, Phone, Address, and Logos for every future quote.</li>
+        </ul>
+      </div>
+      <div class="help-panel hidden" data-help-panel="3">
+        <p class="help-lead">Little power features that save you even more time in the field!</p>
+        <ul class="help-list">
+          <li><strong>Drag &amp; Drop Ordering:</strong> Reorder option columns (Step 3) or benefit rows (Step 4) by dragging their grip handles.</li>
+          <li><strong>+ Add Col vs Replace:</strong> Drop a single PDF first, then switch to <em>+ Add Col</em> to compare another plan side by side.</li>
+          <li><strong>Quick Edit &amp; Resizable Split:</strong> Turn on <em>Quick Edit</em> in the preview bar to tap any cell directly, or drag the center divider to resize your workspace.</li>
+          <li><strong>Quotes Library, Shared PC &amp; Offline App:</strong> Save client quotes per profile in <em>Quotes</em>, enable Shared PC Mode on agency computers, and use Safari Share -&gt; <em>Add to Home Screen</em> on iPad/iPhone!</li>
+        </ul>
+      </div>
+    </div>
+    <div class="dlg-actions" style="margin-top:14px;">
+      <button type="button" id="btn-close-help" class="btn btn-primary">Got it, let's build!</button>
+    </div>
+  </dialog>
+
+  <!-- Contextual Floating Quick-Edit Popover (Live Preview Only) -->
+  <div id="quick-edit-popover" class="qe-popover hidden" role="dialog" aria-label="Quick Edit">
+    <div class="qe-head">
+      <span id="qe-title" class="qe-title">Quick Edit</span>
+      <button type="button" id="btn-qe-cancel" class="btn btn-sm">Cancel</button>
+    </div>
+    <div id="qe-body" class="qe-body"></div>
+    <div class="qe-actions">
+      <button type="button" id="btn-qe-save" class="btn btn-sm btn-primary">Save</button>
+    </div>
+  </div>
 
   <div id="print-root"></div>
 

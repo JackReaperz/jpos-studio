@@ -52,7 +52,7 @@ export function renderPoster(host: HTMLElement, state: Proposal) {
         )}
       </div>
       <footer>
-        <strong>${state.advisor_name || "Jay"} · Icon Legacy</strong>
+        <strong>${(state.advisor_name || "").trim() || (state.doc_lang === "bm" ? "Perunding Icon Legacy" : "Icon Legacy Advisor")} · Icon Legacy</strong>
         <div>${t("disclaimer")}</div>
       </footer>
     </article>`,

@@ -761,7 +761,7 @@ function paymentYears(reader: PdfDocumentReader, plan: string, age: number | "",
   return null;
 }
 
-function formatDeductibleClean(rawText: string): string {
+export function formatDeductibleClean(rawText: string): string {
   const txt = String(rawText || "");
   if (/\b(?:zero|no)\s+deductible\b/i.test(txt)) return "Zero Deductible";
 
@@ -773,12 +773,28 @@ function formatDeductibleClean(rawText: string): string {
   }
 
   if (nonTgjMatch) return "";
+  // Amount first, with optional qualifier words, e.g. "RM20,000 with retirement option deductible per certificate year"
   const dedMatch = txt.match(
-    /RM\s*([\d,]+)\s*deductible(?:\s+per\s+(certificate\s+year|policy\s+year|disability|annum))?/i,
+    /RM\s*([\d,]+)((?:(?!RM\s*\d|co-?takaful)[^.\n]){0,40}?)\s*deductible(?:\s+per\s+(certificate\s+year|policy\s+year|disability|annum))?/i,
   );
   if (dedMatch) {
-    const per = dedMatch[2] ? ` / ${titleCasePhrase(dedMatch[2])}` : "";
-    return `RM${dedMatch[1]}${per}`;
+    const isRetirement = /retirement/i.test(dedMatch[2] || "");
+    const perRaw = dedMatch[3] || (isRetirement ? "certificate year" : "");
+    const per = perRaw ? ` / ${titleCasePhrase(perRaw)}` : "";
+    return `RM${dedMatch[1]}${per}${isRetirement ? " (Retirement Option)" : ""}`;
+  }
+  // Label first, e.g. "Deductible RM500 per certificate year" or "Deductible of RM1,000"
+  const dedLabelFirst = txt.match(
+    /deductible\s*(?:of|:|-)?\s*RM\s*([\d,]+)(?:\s+per\s+(certificate\s+year|policy\s+year|disability|annum))?/i,
+  );
+  if (dedLabelFirst) {
+    const per = dedLabelFirst[2] ? ` / ${titleCasePhrase(dedLabelFirst[2])}` : "";
+    return `RM${dedLabelFirst[1]}${per}`;
+  }
+  // Co-takaful only plans with no fixed RM deductible
+  const coTak = txt.match(/(\d{1,2})%\s*co-?takaful(?:\s+up\s+to\s+RM\s*([\d,]+))?/i);
+  if (coTak) {
+    return `${coTak[1]}% Co-Takaful${coTak[2] ? ` (up to RM${coTak[2]})` : ""}`;
   }
   return "";
 }

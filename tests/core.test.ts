@@ -1,6 +1,6 @@
 import { validateBatch } from "../src/import";
 import { describe, expect, it } from "vitest";
-import { buildCashValueRowsForYears, detectPlanTheme, mergeParsedFiles } from "../src/mpos-parser";
+import { buildCashValueRowsForYears, detectPlanTheme, formatDeductibleClean, mergeParsedFiles } from "../src/mpos-parser";
 import { buildWhatsAppPitches, buildSummarySheetHtml, PLAN_THEMES } from "../src/proposal-renderer";
 import { unzipSync, strFromU8 } from "fflate";
 import { wordBlob } from "../src/docx-exporter";
@@ -215,5 +215,30 @@ describe("JPOS Studio Core Regression Suite", () => {
     expect(xml).toContain("RM100,000");
     expect(xml).not.toContain("Option B (Hidden)");
     expect(xml).not.toContain("RM200,000");
+  });
+});
+
+describe("Medical deductible wording variants", () => {
+  it("reads plain RM amounts", () => {
+    expect(formatDeductibleClean("RM500 deductible per certificate year")).toBe("RM500 / Certificate Year");
+    expect(formatDeductibleClean("RM3,000 deductible per certificate year")).toBe("RM3,000 / Certificate Year");
+  });
+  it("reads the RM20,000 retirement option wording", () => {
+    expect(
+      formatDeductibleClean("RM20,000 with retirement option deductible per certificate year. Outpatient Treatment: 5% co-takaful up to RM500"),
+    ).toBe("RM20,000 / Certificate Year (Retirement Option)");
+  });
+  it("keeps TGJ and Non-TGJ deductibles together", () => {
+    expect(formatDeductibleClean("RM500 @ TGJ Hospital RM1,000 @ Non-TGJ Hospital")).toBe(
+      "RM500 @ TGJ Hospital\nRM1,000 @ Non-TGJ Hospital",
+    );
+  });
+  it("reads label-first wording and co-takaful only plans", () => {
+    expect(formatDeductibleClean("Deductible RM500 per certificate year")).toBe("RM500 / Certificate Year");
+    expect(formatDeductibleClean("Deductible of RM1,000")).toBe("RM1,000");
+    expect(formatDeductibleClean("5% co-takaful up to RM500 per certificate year")).toBe("5% Co-Takaful (up to RM500)");
+  });
+  it("stays blank when nothing is stated", () => {
+    expect(formatDeductibleClean("Hospital Room & Board RM200")).toBe("");
   });
 });

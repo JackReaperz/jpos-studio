@@ -37,15 +37,23 @@ export function validateBatch(quotes: ParsedQuotation[]) {
 
 export async function importBatch(files: File[], current: ProposalState, previous: ParsedQuotation[]) {
   if (!files.length || previous.length + files.length > 5) throw Error("Choose one to five quotations in total.");
-  const quotes = [...previous];
+  const parsed: ParsedQuotation[] = [];
   for (const file of files) {
     try {
       if (!/\.pdf$/i.test(file.name)) throw Error("Expected a PDF");
-      quotes.push(await parsePdfArrayBuffer(await file.arrayBuffer(), file.name));
+      parsed.push(await parsePdfArrayBuffer(await file.arrayBuffer(), file.name));
     } catch (error) {
       throw Error(file.name + " — " + (error instanceof Error ? error.message : String(error)));
     }
   }
+  return importQuotes(parsed, current, previous);
+}
+
+/** Validates and merges quotations that were already decoded (including unlocked PDFs). */
+export function importQuotes(newQuotes: ParsedQuotation[], current: ProposalState, previous: ParsedQuotation[]) {
+  if (!newQuotes.length || previous.length + newQuotes.length > 5)
+    throw Error("Choose one to five quotations in total.");
+  const quotes = [...previous, ...newQuotes];
   validateBatch(quotes);
   const {
     orientation,

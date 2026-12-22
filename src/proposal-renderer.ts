@@ -271,9 +271,9 @@ export function getTerminology(productLine?: ProductLine) {
       identityEn: "Life Insurance Advisor representing Great Eastern Life Malaysia",
       identityBm: "Penasihat Insurans Hayat mewakili Great Eastern Life Malaysia",
       disclaimerEn:
-        "Prepared by Jay | Life Insurance Advisor representing Great Eastern Life Malaysia. For educational & illustration summary purposes only. Actual benefits, waiting periods, exclusions, and premiums depend on individual underwriting and the official Product Disclosure Sheet (PDS) & Sales Illustration. Projected Investment-Linked (ILP) cash values are NOT guaranteed.",
+        "Prepared by Icon Legacy Advisor | Life Insurance Advisor representing Great Eastern Life Malaysia. For educational & illustration summary purposes only. Actual benefits, waiting periods, exclusions, and premiums depend on individual underwriting and the official Product Disclosure Sheet (PDS) & Sales Illustration. Projected Investment-Linked (ILP) cash values are NOT guaranteed.",
       disclaimerBm:
-        "Disediakan oleh Jay | Penasihat Insurans Hayat mewakili Great Eastern Life Malaysia. Untuk tujuan pendidikan & ringkasan ilustrasi sahaja. Manfaat sebenar, tempoh menunggu, pengecualian dan premium tertakluk kepada pengunderaitan individu serta Helaian Pendedahan Produk (PDS) rasmi.",
+        "Disediakan oleh Perunding Icon Legacy | Penasihat Insurans Hayat mewakili Great Eastern Life Malaysia. Untuk tujuan pendidikan & ringkasan ilustrasi sahaja. Manfaat sebenar, tempoh menunggu, pengecualian dan premium tertakluk kepada pengunderaitan individu serta Helaian Pendedahan Produk (PDS) rasmi.",
     };
   }
   return {
@@ -292,9 +292,9 @@ export function getTerminology(productLine?: ProductLine) {
     identityEn: "Registered Takaful Intermediary representing Great Eastern Takaful",
     identityBm: "Perunding Takaful Berdaftar mewakili Great Eastern Takaful",
     disclaimerEn:
-      "Prepared by Jay | Registered Takaful Intermediary representing Great Eastern Takaful. For educational & illustration summary purposes only. Actual benefits, waiting periods, exclusions, and contributions depend on individual underwriting and the official Product Disclosure Sheet (PDS) & Benefit Illustration. Projected ILTP cash values are NOT guaranteed.",
+      "Prepared by Icon Legacy Advisor | Registered Takaful Intermediary representing Great Eastern Takaful. For educational & illustration summary purposes only. Actual benefits, waiting periods, exclusions, and contributions depend on individual underwriting and the official Product Disclosure Sheet (PDS) & Benefit Illustration. Projected ILTP cash values are NOT guaranteed.",
     disclaimerBm:
-      "Disediakan oleh Jay | Perunding Takaful Berdaftar mewakili Great Eastern Takaful. Untuk tujuan pendidikan & ringkasan ilustrasi sahaja. Manfaat sebenar, tempoh menunggu, pengecualian dan sumbangan tertakluk kepada pengunderaitan individu serta Helaian Pendedahan Produk (PDS) rasmi.",
+      "Disediakan oleh Perunding Icon Legacy | Perunding Takaful Berdaftar mewakili Great Eastern Takaful. Untuk tujuan pendidikan & ringkasan ilustrasi sahaja. Manfaat sebenar, tempoh menunggu, pengecualian dan sumbangan tertakluk kepada pengunderaitan individu serta Helaian Pendedahan Produk (PDS) rasmi.",
   };
 }
 
@@ -562,7 +562,7 @@ export function buildSummarySheetHtml(state: ProposalState): string {
         isMulti && opt.plan_name
           ? `<span class="opt-plan-pill" style="background:${colTheme.headerBg};color:${colTheme.headerText};">${esc(opt.plan_name)}</span>`
           : "";
-      return `<th class="opt-th ${isRec ? "is-rec-col" : ""}" data-col-idx="${idx}" ${inlineStyle}>
+      return `<th class="opt-th ${isRec ? "is-rec-col" : ""}" data-col-idx="${idx}" data-qe="option" ${inlineStyle}>
         <div class="opt-th-top">
           ${planBadge}
           <span class="opt-th-lbl" ${isMulti ? `style="color:${colTxt};"` : ""}>${esc(opt.label || `${isBm ? "Pilihan" : "Option"} ${idx + 1}`)}</span>
@@ -578,7 +578,7 @@ export function buildSummarySheetHtml(state: ProposalState): string {
   const totalCols = 1 + Math.max(1, options.length);
   const tbodyRows: string[] = [];
 
-  matrixRows.forEach((row) => {
+  matrixRows.forEach((row, rIdx) => {
     const sec = translateSectionLabel(row.section || "Protection & Benefits", lang);
     if (sec !== lastSection) {
       lastSection = sec;
@@ -588,7 +588,7 @@ export function buildSummarySheetHtml(state: ProposalState): string {
     if (shouldMergeRowCells(row, options)) {
       const firstVal = Array.isArray(row.values) ? row.values[0] : "";
       tbodyRows.push(
-        `<tr class="${isKhairat ? "khairat-row" : ""}"><td class="feat-col">${escMultiline(row.label || (isBm ? "Manfaat" : "Benefit"))}</td><td colspan="${options.length}" class="merged-cell">${formatMatrixCell(firstVal, lang)}</td></tr>`,
+        `<tr class="${isKhairat ? "khairat-row" : ""}"><td class="feat-col">${escMultiline(row.label || (isBm ? "Manfaat" : "Benefit"))}</td><td colspan="${options.length}" class="merged-cell" data-qe="matrix_cell" data-row-idx="${rIdx}" data-col-idx="0" data-merged="1">${formatMatrixCell(firstVal, lang)}</td></tr>`,
       );
       return;
     }
@@ -596,7 +596,7 @@ export function buildSummarySheetHtml(state: ProposalState): string {
       .map((opt, idx) => {
         const isRec = Boolean(opt.recommended);
         const raw = Array.isArray(row.values) ? row.values[idx] : "";
-        return `<td class="${isRec ? "is-rec-col" : ""}" data-col-idx="${idx}">${formatMatrixCell(raw, lang)}</td>`;
+        return `<td class="${isRec ? "is-rec-col" : ""}" data-col-idx="${idx}" data-qe="matrix_cell" data-row-idx="${rIdx}">${formatMatrixCell(raw, lang)}</td>`;
       })
       .join("");
 
@@ -617,9 +617,9 @@ export function buildSummarySheetHtml(state: ProposalState): string {
     ? `<div class="sheet-campaign-strip"><strong>${isBm ? "Info Kempen" : "Campaign"}:</strong> ${esc(bannerText)}</div>`
     : "";
 
-  const advisorName = (state.advisor_name || "Jay").trim() || "Jay";
+  const advisorName = (state.advisor_name || "").trim() || (isBm ? "Perunding Icon Legacy" : "Icon Legacy Advisor");
   const takeawayHtml = state.advisor_note
-    ? `<div class="sheet-takeaway-strip"><strong>${isBm ? `Pandangan ${esc(advisorName)}` : `${esc(advisorName)}'s Takeaway`}:</strong> ${esc(state.advisor_note)}</div>`
+    ? `<div class="sheet-takeaway-strip" data-qe="advisor_note"><strong>${isBm ? "Nasihat Terbaik" : "Best Advice"}:</strong> ${esc(state.advisor_note)}</div>`
     : "";
 
   const pillarsHtml =
@@ -689,13 +689,13 @@ export function buildSummarySheetHtml(state: ProposalState): string {
         ${brandStripHtml}
         <div class="sheet-client-bar">
           <div class="scb-left">
-            <span class="scb-name">${esc(state.client_name || "-")}</span>
+            <span class="scb-name" data-qe="client_name">${esc(state.client_name || "-")}</span>
             ${profileBits.length ? `<span class="scb-sep">|</span><span class="scb-meta">${profileBits.join("  |  ")}</span>` : ""}
           </div>
           <div class="scb-right">${metaBits.join("  |  ")}</div>
         </div>
         <div class="sheet-plan-banner">
-          <div class="spb-title">${esc(planHeadline.toUpperCase())}</div>
+          <div class="spb-title" data-qe="plan_name">${esc(planHeadline.toUpperCase())}</div>
           <div class="spb-sub">ICON LEGACY  |  ${esc(terms.operator.toUpperCase())}</div>
         </div>
 
@@ -722,7 +722,7 @@ export function buildSummarySheetHtml(state: ProposalState): string {
       <div class="sheet-bottom">
         ${pillarsHtml}
         <footer class="sheet-footer">
-          ${esc((isBm ? terms.disclaimerBm : terms.disclaimerEn).replace(/^(Prepared by|Disediakan oleh) Jay\b/, `$1 ${advisorName}`))}
+          ${esc((isBm ? terms.disclaimerBm : terms.disclaimerEn).replace(/^(Prepared by|Disediakan oleh) (?:Icon Legacy Advisor|Perunding Icon Legacy|Jay)\b/, `$1 ${advisorName}`))}
         </footer>
       </div>
     </div>`;

@@ -5,7 +5,8 @@ import { JPOS_BRAND_ASSETS } from "./brand-assets";
 import { SAMPLE_STATE } from "./sample";
 import { optionsEditor, matrixEditor, notesEditor } from "./editors";
 import { exportPoster, renderPoster } from "./poster";
-import { importBatch } from "./import";
+import { importQuotes } from "./import";
+import { askForPasswords, parseFilesWithUnlock } from "./unlock";
 import { dailyEstimate, multiply } from "./money";
 import { safeParse } from "valibot";
 import { proposalSchema } from "./model";
@@ -21,12 +22,23 @@ import {
   visiblePlan,
 } from "./proposal-renderer";
 import {
+  GUEST_PROFILE_ID,
+  deleteProfile,
   deleteQuoteFromLibrary,
+  ensureProfilesMigrated,
+  getActiveProfileId,
+  isSharedPcMode,
+  listProfiles,
   listSavedQuotes,
   loadActiveState,
   saveActiveState,
+  saveProfile,
   saveQuoteToLibrary,
+  setActiveProfileId,
+  setSharedPcMode,
+  type AgentProfile,
 } from "./storage";
+import { initHelpDialog, initQuickEdit, initSplitter } from "./workspace-ui";
 import type { DocLang, Orientation, ParsedQuotation, PlanThemeId, ProductLine, ProposalState } from "./types";
 
 declare global {
@@ -49,6 +61,8 @@ const sources = new WeakMap<ProposalState["options"][number], ParsedQuotation>()
 let spotlightColIdx: number | null = null;
 let presentPanzoom: PanzoomObject | null = null;
 let autoSaveTimer: number | null = null;
+let activeProfileId: string = getActiveProfileId();
+let profilesCache: AgentProfile[] = [];
 
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -64,7 +78,7 @@ const escHtml = escAttr;
 function scheduleAutoSave(): void {
   if (autoSaveTimer !== null) window.clearTimeout(autoSaveTimer);
   autoSaveTimer = window.setTimeout(() => {
-    saveActiveState(state).catch(() => {});
+    saveActiveState(state, activeProfileId).catch(() => {});
   }, 400);
 }
 
@@ -110,12 +124,11 @@ function syncInputsFromState(): void {
   el<HTMLInputElement>("f-campaign-bm").value = state.campaign_banner_bm || "";
   el<HTMLInputElement>("f-show-branding").checked = state.show_branding !== false;
   el<HTMLInputElement>("f-show-pillars").checked = state.show_pillars !== false;
-  el<HTMLInputElement>("f-advisor-name").value =
-    state.advisor_name || localStorage.getItem("jpos_advisor_name") || "Jay";
+  el<HTMLInputElement>("f-advisor-name").value = state.advisor_name || "";
   el<HTMLInputElement>("f-agency-phone").value =
-    state.agency_phone || localStorage.getItem("jpos_agency_phone") || JPOS_BRAND_ASSETS.defaultAgencyPhone;
+    state.agency_phone || JPOS_BRAND_ASSETS.defaultAgencyPhone;
   el<HTMLInputElement>("f-agency-address").value =
-    state.agency_address || localStorage.getItem("jpos_agency_address") || JPOS_BRAND_ASSETS.defaultAgencyAddress;
+    state.agency_address || JPOS_BRAND_ASSETS.defaultAgencyAddress;
 
   document.body.classList.toggle("orient-landscape", state.orientation === "landscape");
   document.querySelectorAll<HTMLButtonElement>("[data-orient]").forEach((b) => {
@@ -327,7 +340,8 @@ async function handleFiles(fileList: FileList | null) {
   const status = el("decode-status");
   status.textContent = "Reading quotations with PDF Oxide…";
   try {
-    const result = await importBatch(Array.from(fileList), state, uploadMode === "append" ? loadedParsedQuotes : []);
+    const newQuotes = await parseFilesWithUnlock(Array.from(fileList), askForPasswords);
+    const result = importQuotes(newQuotes, state, uploadMode === "append" ? loadedParsedQuotes : []);
     if (version !== importVersion) return;
     loadedParsedQuotes = result.quotes;
     appendButton.disabled = false;
@@ -440,9 +454,9 @@ fieldMap.forEach(([id, key]) => {
     } else {
       (state as unknown as Record<string, string>)[key] = val;
     }
-    if (key === "advisor_name") localStorage.setItem("jpos_advisor_name", val);
-    if (key === "agency_phone") localStorage.setItem("jpos_agency_phone", val);
-    if (key === "agency_address") localStorage.setItem("jpos_agency_address", val);
+    if (key === "advisor_name" || key === "agency_phone" || key === "agency_address") {
+      syncBrandingToActiveProfile();
+    }
     renderPreview();
   });
 });
@@ -464,6 +478,7 @@ function bindLogoSwap(inputId: string, stateKey: "custom_ge_logo" | "custom_il_l
     const reader = new FileReader();
     reader.onload = () => {
       state[stateKey] = String(reader.result || "");
+      syncBrandingToActiveProfile();
       renderPreview();
     };
     reader.readAsDataURL(f);
@@ -954,7 +969,7 @@ document.body.classList.add("mobile-pane-edit");
 
 // Multi-Client Saved Quotes Drawer (<dialog>)
 async function renderSavedQuotesList(filter = ""): Promise<void> {
-  const list = await listSavedQuotes();
+  const list = await listSavedQuotes(activeProfileId);
   const q = filter.trim().toLowerCase();
   const filtered = q
     ? list.filter(
@@ -996,7 +1011,7 @@ el("btn-open-quotes").addEventListener("click", async () => {
 el("btn-close-quotes").addEventListener("click", () => quotesDialog.close());
 el("btn-save-quote-now").addEventListener("click", async () => {
   const title = el<HTMLInputElement>("f-quote-title").value;
-  await saveQuoteToLibrary(state, title);
+  await saveQuoteToLibrary(state, title, activeProfileId);
   el("decode-status").textContent = `Saved "${title || state.client_name || "Quote"}" to offline Quotes library.`;
   await renderSavedQuotesList(el<HTMLInputElement>("f-quote-search").value);
 });
@@ -1007,7 +1022,7 @@ el("saved-quotes-list").addEventListener("click", async (e) => {
   const target = e.target as HTMLElement;
   const loadId = target.dataset.loadQuote;
   if (loadId) {
-    const list = await listSavedQuotes();
+    const list = await listSavedQuotes(activeProfileId);
     const found = list.find((item) => item.id === loadId);
     if (found) {
       const checked = safeParse(proposalSchema, found.state);
@@ -1025,7 +1040,7 @@ el("saved-quotes-list").addEventListener("click", async (e) => {
   }
   const delId = target.dataset.delQuote;
   if (delId) {
-    await deleteQuoteFromLibrary(delId);
+    await deleteQuoteFromLibrary(delId, activeProfileId);
     await renderSavedQuotesList(el<HTMLInputElement>("f-quote-search").value);
   }
 });
@@ -1054,11 +1069,9 @@ function buildBlankState(): ProposalState {
     campaign_banner_bm: "",
     show_branding: true,
     show_pillars: true,
-    advisor_name: state.advisor_name || localStorage.getItem("jpos_advisor_name") || "Jay",
-    agency_phone:
-      state.agency_phone || localStorage.getItem("jpos_agency_phone") || JPOS_BRAND_ASSETS.defaultAgencyPhone,
-    agency_address:
-      state.agency_address || localStorage.getItem("jpos_agency_address") || JPOS_BRAND_ASSETS.defaultAgencyAddress,
+    advisor_name: state.advisor_name || "",
+    agency_phone: state.agency_phone || JPOS_BRAND_ASSETS.defaultAgencyPhone,
+    agency_address: state.agency_address || JPOS_BRAND_ASSETS.defaultAgencyAddress,
     custom_ge_logo: state.custom_ge_logo || "",
     custom_il_logo: state.custom_il_logo || "",
     show_cash_value: true,
@@ -1207,26 +1220,215 @@ window.addEventListener("resize", () => {
   renderPresentSheet();
 });
 
-// Init (with IndexedDB auto-restore)
+// Agent Profiles & Shared PC Management
+function getActiveProfile(): AgentProfile | null {
+  if (activeProfileId === GUEST_PROFILE_ID) return null;
+  return profilesCache.find((p) => p.id === activeProfileId) || profilesCache[0] || null;
+}
+
+function updateProfileButton(): void {
+  const btn = el("btn-open-profiles");
+  if (!btn) return;
+  if (activeProfileId === GUEST_PROFILE_ID) {
+    btn.textContent = "Guest";
+    return;
+  }
+  const prof = getActiveProfile();
+  const label = prof?.advisor_name || prof?.label || "Profile";
+  btn.textContent = label.length > 14 ? `${label.slice(0, 13)}…` : label;
+}
+
+function applyProfileBrandingToState(prof: AgentProfile | null): void {
+  if (!prof) {
+    state.advisor_name = "";
+    state.agency_phone = JPOS_BRAND_ASSETS.defaultAgencyPhone;
+    state.agency_address = JPOS_BRAND_ASSETS.defaultAgencyAddress;
+    state.custom_ge_logo = "";
+    state.custom_il_logo = "";
+    return;
+  }
+  state.advisor_name = prof.advisor_name || "";
+  state.agency_phone = prof.agency_phone || JPOS_BRAND_ASSETS.defaultAgencyPhone;
+  state.agency_address = prof.agency_address || JPOS_BRAND_ASSETS.defaultAgencyAddress;
+  state.custom_ge_logo = prof.custom_ge_logo || "";
+  state.custom_il_logo = prof.custom_il_logo || "";
+}
+
+function syncBrandingToActiveProfile(): void {
+  const prof = getActiveProfile();
+  if (!prof) return;
+  prof.advisor_name = state.advisor_name || "";
+  prof.agency_phone = state.agency_phone || JPOS_BRAND_ASSETS.defaultAgencyPhone;
+  prof.agency_address = state.agency_address || JPOS_BRAND_ASSETS.defaultAgencyAddress;
+  prof.custom_ge_logo = state.custom_ge_logo || "";
+  prof.custom_il_logo = state.custom_il_logo || "";
+  updateProfileButton();
+  saveProfile(prof)
+    .then((list) => {
+      profilesCache = list;
+    })
+    .catch(() => {});
+}
+
+async function switchProfile(profileId: string): Promise<void> {
+  if (activeProfileId !== GUEST_PROFILE_ID) {
+    await saveActiveState(state, activeProfileId);
+  }
+  activeProfileId = profileId;
+  if (profileId !== GUEST_PROFILE_ID) {
+    setActiveProfileId(profileId);
+  }
+  clearSources();
+  const prof = getActiveProfile();
+  if (profileId === GUEST_PROFILE_ID || isSharedPcMode()) {
+    state = buildBlankState();
+    applyProfileBrandingToState(prof);
+  } else {
+    const saved = await loadActiveState(profileId);
+    const checked = safeParse(proposalSchema, saved);
+    state = checked.success ? checked.output : structuredClone(SAMPLE_STATE);
+    applyProfileBrandingToState(prof);
+  }
+  updateProfileButton();
+  syncInputsFromState();
+  el("decode-status").textContent =
+    profileId === GUEST_PROFILE_ID
+      ? "Started blank Guest session (nothing will be auto-saved)."
+      : `Switched to profile "${prof?.label || "Advisor"}".`;
+}
+
+let editingProfileId: string | null = null;
+const profilesDialog = el<HTMLDialogElement>("profiles-dialog");
+
+async function renderProfilesList(): Promise<void> {
+  profilesCache = await listProfiles();
+  el<HTMLInputElement>("f-shared-pc-mode").checked = isSharedPcMode();
+  const box = el("profiles-list");
+  box.innerHTML = profilesCache
+    .map((p) => {
+      const isActive = p.id === activeProfileId;
+      return `<div class="sq-card ${isActive ? "is-active-prof" : ""}">
+        <div>
+          <div class="sq-title">${escHtml(p.label)}${isActive ? " (Active)" : ""}</div>
+          <div class="sq-meta">${escHtml(p.advisor_name || "No name set")} · ${escHtml(p.agency_phone || "")}</div>
+        </div>
+        <div class="sq-actions">
+          ${!isActive ? `<button type="button" class="btn btn-sm btn-primary" data-prof-use="${escAttr(p.id)}">Use</button>` : ""}
+          <button type="button" class="btn btn-sm" data-prof-edit="${escAttr(p.id)}">Edit</button>
+          ${profilesCache.length > 1 ? `<button type="button" class="btn btn-sm btn-danger" data-prof-del="${escAttr(p.id)}">Del</button>` : ""}
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+el("btn-open-profiles").addEventListener("click", async () => {
+  el("more-menu").removeAttribute("open");
+  editingProfileId = null;
+  el<HTMLInputElement>("f-prof-label").value = "";
+  el<HTMLInputElement>("f-prof-advisor").value = "";
+  el<HTMLInputElement>("f-prof-phone").value = "";
+  await renderProfilesList();
+  profilesDialog.showModal();
+});
+el("btn-close-profiles").addEventListener("click", () => profilesDialog.close());
+el("btn-done-profiles").addEventListener("click", () => profilesDialog.close());
+el<HTMLInputElement>("f-shared-pc-mode").addEventListener("change", (e) => {
+  setSharedPcMode((e.target as HTMLInputElement).checked);
+});
+el("btn-save-profile").addEventListener("click", async () => {
+  const label = el<HTMLInputElement>("f-prof-label").value.trim();
+  const advisor = el<HTMLInputElement>("f-prof-advisor").value.trim();
+  const phone = el<HTMLInputElement>("f-prof-phone").value.trim();
+  if (!label && !advisor) return;
+  const existing = editingProfileId ? profilesCache.find((p) => p.id === editingProfileId) : null;
+  const id = existing ? existing.id : `prof_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  profilesCache = await saveProfile({
+    id,
+    label: label || advisor,
+    advisor_name: advisor || label,
+    agency_phone: phone || existing?.agency_phone || JPOS_BRAND_ASSETS.defaultAgencyPhone,
+    agency_address: existing?.agency_address || JPOS_BRAND_ASSETS.defaultAgencyAddress,
+    custom_ge_logo: existing?.custom_ge_logo || "",
+    custom_il_logo: existing?.custom_il_logo || "",
+  });
+  editingProfileId = null;
+  el<HTMLInputElement>("f-prof-label").value = "";
+  el<HTMLInputElement>("f-prof-advisor").value = "";
+  el<HTMLInputElement>("f-prof-phone").value = "";
+  await switchProfile(id);
+  await renderProfilesList();
+});
+el("profiles-list").addEventListener("click", async (e) => {
+  const t = e.target as HTMLElement;
+  const useId = t.dataset.profUse;
+  if (useId) {
+    await switchProfile(useId);
+    await renderProfilesList();
+    return;
+  }
+  const editId = t.dataset.profEdit;
+  if (editId) {
+    const found = profilesCache.find((p) => p.id === editId);
+    if (found) {
+      editingProfileId = found.id;
+      el<HTMLInputElement>("f-prof-label").value = found.label;
+      el<HTMLInputElement>("f-prof-advisor").value = found.advisor_name;
+      el<HTMLInputElement>("f-prof-phone").value = found.agency_phone;
+      el<HTMLInputElement>("f-prof-label").focus();
+    }
+    return;
+  }
+  const delId = t.dataset.profDel;
+  if (delId) {
+    profilesCache = await deleteProfile(delId);
+    activeProfileId = getActiveProfileId();
+    updateProfileButton();
+    await renderProfilesList();
+  }
+});
+el("btn-guest-session").addEventListener("click", async () => {
+  await switchProfile(GUEST_PROFILE_ID);
+  profilesDialog.close();
+});
+
+// Init (with IndexedDB per-profile auto-restore & Shared PC guard)
 async function boot(): Promise<void> {
+  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.1.0";
+  const footerVer = el("editor-version-footer");
+  if (footerVer) footerVer.textContent = `JPOS Studio · v${appVer} · Offline & PDPA-Safe`;
+  const moreVer = el("more-version-label");
+  if (moreVer) moreVer.textContent = `JPOS Studio · v${appVer}`;
+
   const params = new URLSearchParams(window.location.search);
   const qTheme = params.get("theme") || localStorage.getItem("jay_studio_theme") || "dark";
   setTheme(qTheme === "light" ? "light" : "dark");
 
-  if (params.get("sample") !== "1") {
-    const saved = await loadActiveState();
+  profilesCache = await ensureProfilesMigrated();
+  activeProfileId = getActiveProfileId();
+  if (!profilesCache.some((p) => p.id === activeProfileId)) {
+    activeProfileId = profilesCache[0].id;
+    setActiveProfileId(activeProfileId);
+  }
+  const activeProf = getActiveProfile();
+  updateProfileButton();
+
+  if (params.get("sample") === "1") {
+    state = structuredClone(SAMPLE_STATE);
+    applyProfileBrandingToState(activeProf);
+  } else if (isSharedPcMode()) {
+    state = buildBlankState();
+    applyProfileBrandingToState(activeProf);
+  } else {
+    const saved = await loadActiveState(activeProfileId);
     const checked = safeParse(proposalSchema, saved);
     if (checked.success) {
       state = checked.output;
+    } else {
+      state = structuredClone(SAMPLE_STATE);
+      applyProfileBrandingToState(activeProf);
     }
   }
-
-  const savedAdvisor = localStorage.getItem("jpos_advisor_name");
-  if (savedAdvisor) state.advisor_name = savedAdvisor;
-  const savedPhone = localStorage.getItem("jpos_agency_phone");
-  if (savedPhone) state.agency_phone = savedPhone;
-  const savedAddr = localStorage.getItem("jpos_agency_address");
-  if (savedAddr) state.agency_address = savedAddr;
 
   if (
     import.meta.env.PROD &&
@@ -1249,6 +1451,17 @@ async function boot(): Promise<void> {
       .forEach((b) => b.classList.toggle("active", b.dataset.viewMode === "wide"));
   }
   syncInputsFromState();
+
+  initSplitter(() => {
+    if (activeTab === "sheet") scaleSheetToViewport();
+  });
+  initQuickEdit(
+    () => state,
+    () => syncInputsFromState(),
+  );
+  initHelpDialog(() => {
+    el("btn-load-sample").click();
+  });
 
   const qTab = params.get("tab");
   if (qTab && ["sheet", "poster", "pitch"].includes(qTab)) {

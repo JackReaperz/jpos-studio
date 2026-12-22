@@ -16,6 +16,7 @@ interface OxideSpan {
 }
 
 interface OxideDocInstance {
+  authenticate(password: string): boolean;
   pageCount(): number;
   extractSpans(pageIdx: number): OxideSpan[];
   free(): void;
@@ -23,7 +24,7 @@ interface OxideDocInstance {
 
 interface OxideModule {
   default?: (input?: unknown) => Promise<unknown>;
-  WasmPdfDocument: new (bytes: Uint8Array) => OxideDocInstance;
+  WasmPdfDocument: new (bytes: Uint8Array, password?: string | null) => OxideDocInstance;
 }
 
 let oxideModulePromise: Promise<OxideModule> | null = null;
@@ -55,10 +56,41 @@ async function getOxideModule(): Promise<OxideModule> {
   return oxideModulePromise;
 }
 
+/** Thrown when a PDF needs an open password that was missing or wrong. */
+export class PdfPasswordError extends Error {
+  constructor(public readonly wrongPassword: boolean) {
+    super(wrongPassword ? "Wrong PDF password" : "This PDF is password protected");
+    this.name = "PdfPasswordError";
+  }
+}
+
+// RAM-only password handed to the next open call. Never persisted anywhere.
+let activePassword: string | null = null;
+
+/** Runs `task` with `password` applied to every PDF opened inside it. */
+export async function withPdfPassword<T>(password: string | null, task: () => Promise<T>): Promise<T> {
+  const previous = activePassword;
+  activePassword = password;
+  try {
+    return await task();
+  } finally {
+    activePassword = previous;
+  }
+}
+
 export async function openPdfWithOxide(arrayBuffer: ArrayBuffer): Promise<PdfDocumentReader> {
   const { WasmPdfDocument } = await getOxideModule();
   const pdfBytes = new Uint8Array(arrayBuffer);
-  const doc = new WasmPdfDocument(pdfBytes);
+  const password = activePassword;
+  const doc = new WasmPdfDocument(pdfBytes, password);
+  if (!doc.authenticate(password ?? "")) {
+    try {
+      doc.free();
+    } catch {
+      // Ignore double-free
+    }
+    throw new PdfPasswordError(password !== null && password !== "");
+  }
   const pageCount = doc.pageCount();
   const pageCache = new Map<number, PdfTextItem[]>();
 

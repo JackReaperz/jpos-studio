@@ -3,8 +3,13 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { relative, join, sep } from "node:path";
 import { createHash } from "node:crypto";
 
+const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version?: string };
+
 export default defineConfig({
   base: "./",
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version || "4.0.0"),
+  },
   optimizeDeps: { exclude: ["pdf-oxide-wasm"] },
   build: { target: "es2022", outDir: "dist", emptyOutDir: true },
   plugins: [
