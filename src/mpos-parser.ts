@@ -881,8 +881,12 @@ export function formatDeductibleClean(rawText: string): string {
   return "";
 }
 
-export async function parsePdfArrayBuffer(arrayBuffer: ArrayBuffer, filename?: string): Promise<ParsedQuotation> {
-  const reader = await openPdfWithOxide(arrayBuffer);
+export async function parsePdfArrayBuffer(
+  arrayBuffer: ArrayBuffer,
+  filename?: string,
+  password: string | null = null,
+): Promise<ParsedQuotation> {
+  const reader = await openPdfWithOxide(arrayBuffer, password);
   try {
     if (reader.pageCount === 0) {
       throw new Error(`No PDF pages found in ${filename || "file"}.`);

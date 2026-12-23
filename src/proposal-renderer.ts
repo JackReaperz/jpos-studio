@@ -829,15 +829,36 @@ function fitPrintSheet(printRoot: HTMLElement) {
   }
 }
 
+function showOverflowDialog(isBm: boolean): void {
+  const message = isBm
+    ? "Perbandingan melebihi satu halaman A4. Tukar orientasi atau kurangkan baris sebelum mencetak."
+    : "This comparison exceeds one A4 page. Switch orientation or reduce the number of rows before printing.";
+  const banner = document.getElementById("sheet-overflow");
+  if (banner) {
+    banner.textContent = message;
+    banner.hidden = false;
+  }
+  const dlg = document.getElementById("overflow-dialog") as HTMLDialogElement | null;
+  if (!dlg) return;
+  const title = document.getElementById("overflow-dialog-title");
+  if (title) title.textContent = isBm ? "Melebihi Satu Halaman A4" : "Exceeds One A4 Page";
+  const copy = document.getElementById("overflow-dialog-copy");
+  if (copy) copy.textContent = message;
+  const closeBtn = document.getElementById("btn-overflow-close");
+  if (closeBtn) {
+    closeBtn.textContent = isBm ? "Faham" : "Got it";
+    closeBtn.onclick = () => dlg.close();
+  }
+  if (!dlg.open) dlg.showModal();
+}
+
 export async function exportPdf(state: ProposalState): Promise<void> {
   preparePrintRoot(state);
   const logos = document.querySelectorAll<HTMLImageElement>("#print-root img");
   await Promise.all([document.fonts.ready, ...Array.from(logos, (logo) => logo.decode().catch(() => undefined))]);
   const root = document.getElementById("print-root");
   if (!root || !fitPrintSheet(root)) {
-    window.alert(state.doc_lang === "bm"
-      ? "Perbandingan melebihi satu halaman A4. Tukar orientasi atau kurangkan baris sebelum mencetak."
-      : "This comparison exceeds one A4 page. Switch orientation or reduce the number of rows before printing.");
+    showOverflowDialog(state.doc_lang === "bm");
     return;
   }
   window.print();

@@ -48,14 +48,16 @@ async function idbGet<T>(key: string): Promise<T | null> {
   }
 }
 
-async function idbSet<T>(key: string, value: T): Promise<void> {
+async function idbSet<T>(key: string, value: T): Promise<boolean> {
   try {
     await set(key, value);
+    return true;
   } catch {
     try {
       localStorage.setItem(key, JSON.stringify(value));
+      return true;
     } catch {
-      // Ignore quota errors silently
+      return false;
     }
   }
 }
@@ -205,9 +207,9 @@ export async function deleteProfile(profileId: string): Promise<AgentProfile[]> 
   return next;
 }
 
-export async function saveActiveState(state: ProposalState, profileId = getActiveProfileId()): Promise<void> {
-  if (profileId === GUEST_PROFILE_ID || isSharedPcMode()) return;
-  await idbSet(activeKeyFor(profileId), state);
+export async function saveActiveState(state: ProposalState, profileId = getActiveProfileId()): Promise<boolean> {
+  if (profileId === GUEST_PROFILE_ID || isSharedPcMode()) return true;
+  return idbSet(activeKeyFor(profileId), state);
 }
 
 export async function loadActiveState(profileId = getActiveProfileId()): Promise<ProposalState | null> {
@@ -222,36 +224,65 @@ export async function listSavedQuotes(profileId = getActiveProfileId()): Promise
   return Array.isArray(list) ? [...list].sort((a, b) => b.updated_at - a.updated_at) : [];
 }
 
-async function writeSavedQuotes(list: SavedQuoteEntry[], profileId: string): Promise<void> {
-  if (profileId === GUEST_PROFILE_ID) return;
-  await idbSet(libraryKeyFor(profileId), list);
+async function writeSavedQuotes(list: SavedQuoteEntry[], profileId: string): Promise<boolean> {
+  if (profileId === GUEST_PROFILE_ID) return false;
+  return idbSet(libraryKeyFor(profileId), list);
+}
+
+export interface SaveQuoteResult {
+  entry: SavedQuoteEntry | null;
+  saved: boolean;
+  renamedFrom?: string;
+  reason?: "guest" | "quota";
 }
 
 export async function saveQuoteToLibrary(
   state: ProposalState,
   customTitle?: string,
   profileId = getActiveProfileId(),
-): Promise<SavedQuoteEntry> {
+  options?: { overwrite?: boolean },
+): Promise<SaveQuoteResult> {
+  if (profileId === GUEST_PROFILE_ID) {
+    return { entry: null, saved: false, reason: "guest" };
+  }
   const list = await listSavedQuotes(profileId);
-  const title =
+  const baseTitle =
     (customTitle || "").trim() ||
     `${state.client_name || "Prospect"} - ${state.plan_name || "Quote"}`.trim();
-  const existingIdx = list.findIndex((item) => item.title.toLowerCase() === title.toLowerCase());
-  const entry: SavedQuoteEntry = {
-    id: existingIdx >= 0 ? list[existingIdx].id : `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    title,
-    client_name: state.client_name || "",
-    plan_name: state.plan_name || "",
-    updated_at: Date.now(),
-    state: structuredClone(state),
-  };
-  if (existingIdx >= 0) {
+  const existingIdx = list.findIndex((item) => item.title.toLowerCase() === baseTitle.toLowerCase());
+  let title = baseTitle;
+  let renamedFrom: string | undefined;
+  let entry: SavedQuoteEntry;
+  if (options?.overwrite && existingIdx >= 0) {
+    entry = {
+      id: list[existingIdx].id,
+      title,
+      client_name: state.client_name || "",
+      plan_name: state.plan_name || "",
+      updated_at: Date.now(),
+      state: structuredClone(state),
+    };
     list[existingIdx] = entry;
   } else {
+    if (existingIdx >= 0) {
+      const taken = new Set(list.map((item) => item.title.toLowerCase()));
+      let n = 2;
+      while (taken.has(`${baseTitle} (${n})`.toLowerCase())) n++;
+      title = `${baseTitle} (${n})`;
+      renamedFrom = baseTitle;
+    }
+    entry = {
+      id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      title,
+      client_name: state.client_name || "",
+      plan_name: state.plan_name || "",
+      updated_at: Date.now(),
+      state: structuredClone(state),
+    };
     list.unshift(entry);
   }
-  await writeSavedQuotes(list.slice(0, 60), profileId);
-  return entry;
+  const saved = await writeSavedQuotes(list.slice(0, 60), profileId);
+  return { entry, saved, renamedFrom, reason: saved ? undefined : "quota" };
 }
 
 export async function deleteQuoteFromLibrary(id: string, profileId = getActiveProfileId()): Promise<void> {

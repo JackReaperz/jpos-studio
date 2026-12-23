@@ -53,7 +53,10 @@ async function getOxideModule(): Promise<OxideModule> {
         await mod.default();
       }
       return mod;
-    })();
+    })().catch((err) => {
+      oxideModulePromise = null;
+      throw err;
+    });
   }
   return oxideModulePromise;
 }
@@ -66,24 +69,12 @@ export class PdfPasswordError extends Error {
   }
 }
 
-// RAM-only password handed to the next open call. Never persisted anywhere.
-let activePassword: string | null = null;
-
-/** Runs `task` with `password` applied to every PDF opened inside it. */
-export async function withPdfPassword<T>(password: string | null, task: () => Promise<T>): Promise<T> {
-  const previous = activePassword;
-  activePassword = password;
-  try {
-    return await task();
-  } finally {
-    activePassword = previous;
-  }
-}
-
-export async function openPdfWithOxide(arrayBuffer: ArrayBuffer): Promise<PdfDocumentReader> {
+export async function openPdfWithOxide(
+  arrayBuffer: ArrayBuffer,
+  password: string | null = null,
+): Promise<PdfDocumentReader> {
   const { WasmPdfDocument } = await getOxideModule();
   const pdfBytes = new Uint8Array(arrayBuffer);
-  const password = activePassword;
   const doc = new WasmPdfDocument(pdfBytes, password);
   if (!doc.authenticate(password ?? "")) {
     try {

@@ -80,7 +80,14 @@ const escHtml = escAttr;
 function scheduleAutoSave(): void {
   if (autoSaveTimer !== null) window.clearTimeout(autoSaveTimer);
   autoSaveTimer = window.setTimeout(() => {
-    saveActiveState(state, activeProfileId).catch(() => {});
+    saveActiveState(state, activeProfileId)
+      .then((saved) => {
+        if (!saved) {
+          el("decode-status").textContent =
+            "Warning: Browser storage is full. Auto-save failed; delete older quotes to free space.";
+        }
+      })
+      .catch(() => {});
   }, 400);
 }
 
@@ -971,7 +978,10 @@ async function renderSavedQuotesList(filter = ""): Promise<void> {
     : list;
   const box = el("saved-quotes-list");
   if (filtered.length === 0) {
-    box.innerHTML = `<div class="status-msg" style="padding:12px 0;text-align:center;">No saved client quotes yet. Click "Save Current" above to store this quote offline on your device.</div>`;
+    box.innerHTML =
+      activeProfileId === GUEST_PROFILE_ID
+        ? `<div class="status-msg" style="padding:12px 0;text-align:center;">Guest session active. Quotes are not saved in Guest Mode; switch to an advisor profile to save quotes.</div>`
+        : `<div class="status-msg" style="padding:12px 0;text-align:center;">No saved client quotes yet. Click "Save Current" above to store this quote offline on your device.</div>`;
     return;
   }
   box.innerHTML = filtered
@@ -995,14 +1005,39 @@ el("btn-open-quotes").addEventListener("click", async () => {
   el("more-menu").removeAttribute("open");
   el<HTMLInputElement>("f-quote-title").value =
     `${state.client_name || "Prospect"} - ${state.plan_name || "Quote"}`.trim();
+  const qStatus = el("quotes-status");
+  if (activeProfileId === GUEST_PROFILE_ID) {
+    qStatus.textContent = "Guest session active. Switch to an advisor profile to save quotes.";
+    qStatus.hidden = false;
+  } else {
+    qStatus.textContent = "";
+    qStatus.hidden = true;
+  }
   await renderSavedQuotesList();
   quotesDialog.showModal();
 });
 el("btn-close-quotes").addEventListener("click", () => quotesDialog.close());
 el("btn-save-quote-now").addEventListener("click", async () => {
-  const title = el<HTMLInputElement>("f-quote-title").value;
-  await saveQuoteToLibrary(state, title, activeProfileId);
-  el("decode-status").textContent = `Saved "${title || state.client_name || "Quote"}" to offline Quotes library.`;
+  const titleInput = el<HTMLInputElement>("f-quote-title");
+  const title = titleInput.value;
+  const qStatus = el("quotes-status");
+  const res = await saveQuoteToLibrary(state, title, activeProfileId);
+  let msg = "";
+  if (res.reason === "guest") {
+    msg = "Guest session active. Switch to an advisor profile to save quotes.";
+  } else if (res.reason === "quota") {
+    msg = "Browser storage is full. Could not save quote; delete older quotes to free space.";
+  } else if (res.saved && res.renamedFrom && res.entry) {
+    titleInput.value = res.entry.title;
+    msg = `Saved as "${res.entry.title}" (kept earlier "${res.renamedFrom}").`;
+  } else if (res.saved && res.entry) {
+    msg = `Saved "${res.entry.title}" to offline Quotes library.`;
+  }
+  if (msg) {
+    qStatus.textContent = msg;
+    qStatus.hidden = false;
+    el("decode-status").textContent = msg;
+  }
   await renderSavedQuotesList(el<HTMLInputElement>("f-quote-search").value);
 });
 el<HTMLInputElement>("f-quote-search").addEventListener("input", (e) => {
@@ -1382,7 +1417,7 @@ el("btn-guest-session").addEventListener("click", async () => {
 
 // Init (with IndexedDB per-profile auto-restore & Shared PC guard)
 async function boot(): Promise<void> {
-  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.1.0";
+  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.1.1";
   const footerVer = el("editor-version-footer");
   if (footerVer) footerVer.textContent = `JPOS Studio · v${appVer} · Offline & PDPA-Safe`;
   const moreVer = el("more-version-label");
@@ -1423,7 +1458,19 @@ async function boot(): Promise<void> {
     "serviceWorker" in navigator &&
     (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")
   ) {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (hadController) {
+        el("decode-status").textContent =
+          "A newer version of JPOS Studio is ready. Reload when convenient to apply it.";
+      }
+    });
+    navigator.serviceWorker
+      .register("./sw.js")
+      .then((reg) => {
+        if (reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" });
+      })
+      .catch(() => {});
   }
 
   const qOrient = params.get("orient");

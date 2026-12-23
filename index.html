@@ -464,6 +464,7 @@
       <input type="text" id="f-quote-title" placeholder="Quote name (e.g. Alya - Evo Signature vs Evolusi)" />
       <button type="button" id="btn-save-quote-now" class="btn btn-primary">Save Current</button>
     </div>
+    <div id="quotes-status" class="status-msg" hidden></div>
     <input type="search" id="f-quote-search" class="dlg-search" placeholder="Search saved client quotes..." />
     <div id="saved-quotes-list" class="saved-quotes-list"></div>
   </dialog>
@@ -480,6 +481,20 @@
     <div class="dlg-actions">
       <button type="button" id="btn-cancel-reset" class="btn">Cancel</button>
       <button type="button" id="btn-confirm-reset" class="btn btn-danger">Yes, Reset Workspace</button>
+    </div>
+  </dialog>
+
+  <!-- A4 Overflow Warning Modal (<dialog>) -->
+  <dialog id="overflow-dialog" class="jpos-dialog jpos-dialog-sm">
+    <div class="dlg-head">
+      <div>
+        <div class="sec-kicker">PRINT LAYOUT CHECK</div>
+        <h3 id="overflow-dialog-title" class="sec-title">Exceeds One A4 Page</h3>
+      </div>
+    </div>
+    <p id="overflow-dialog-copy" class="dlg-copy"></p>
+    <div class="dlg-actions">
+      <button type="button" id="btn-overflow-close" class="btn btn-primary">Got it</button>
     </div>
   </dialog>
 

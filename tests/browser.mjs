@@ -315,12 +315,11 @@ try {
     delete document.body.dataset.printReady;
   });
   assert.ok(await page.locator("#sheet-overflow").isVisible());
-  const warning = page.waitForEvent("dialog").then(async (dialog) => {
-    await dialog.dismiss();
-    return dialog.message();
-  });
   await page.locator("#btn-export-pdf").click();
-  assert.match(await warning, /A4/);
+  await page.locator("#overflow-dialog").waitFor({ state: "visible" });
+  assert.match(await page.locator("#overflow-dialog").innerText(), /A4/);
+  await page.locator("#btn-overflow-close").click();
+  await page.locator("#overflow-dialog").waitFor({ state: "hidden" });
   assert.ok(await page.evaluate(() => !document.body.dataset.printReady));
   assert.equal(errors.length, 0);
   console.log("Offline exports passed");

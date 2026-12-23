@@ -1,11 +1,11 @@
 import { parsePdfArrayBuffer } from "./mpos-parser";
-import { PdfPasswordError, withPdfPassword } from "./pdf-engine";
+import { PdfPasswordError } from "./pdf-engine";
 import type { ParsedQuotation } from "./types";
 
 /** Passwords typed during this tab session. Memory only: never written to any storage. */
 export const sessionPasswords = new Set<string>();
 
-export type LockStatus = "locked" | "wrong" | "unlocked" | "skipped";
+export type LockStatus = "locked" | "wrong" | "error" | "unlocked" | "skipped";
 
 export interface LockedItem {
   index: number;
@@ -13,13 +13,14 @@ export interface LockedItem {
   buf: ArrayBuffer;
   status: LockStatus;
   quote?: ParsedQuotation;
+  errorMessage?: string;
 }
 
 const fail = (name: string, error: unknown) =>
-  Error(name + " — " + (error instanceof Error ? error.message : String(error)));
+  Error(name + " - " + (error instanceof Error ? error.message : String(error)));
 
 function parseWith(item: { name: string; buf: ArrayBuffer }, password: string | null) {
-  return withPdfPassword(password, () => parsePdfArrayBuffer(item.buf, item.name));
+  return parsePdfArrayBuffer(item.buf, item.name, password);
 }
 
 /** Tries one password on one locked file. Returns true when the file opened. */
@@ -28,11 +29,13 @@ export async function tryUnlock(item: LockedItem, password: string): Promise<boo
   try {
     item.quote = await parseWith(item, password);
     item.status = "unlocked";
+    item.errorMessage = undefined;
     sessionPasswords.add(password);
     return true;
   } catch (error) {
     if (error instanceof PdfPasswordError) {
       item.status = "wrong";
+      item.errorMessage = undefined;
       return false;
     }
     throw fail(item.name, error);
@@ -46,7 +49,7 @@ export async function tryUnlock(item: LockedItem, password: string): Promise<boo
  */
 export async function parseFilesWithUnlock(
   files: File[],
-  askUser: (items: LockedItem[]) => Promise<boolean>,
+  askUser: (items: LockedItem[], hasOpenQuotes: boolean) => Promise<boolean>,
 ): Promise<ParsedQuotation[]> {
   const slots: Array<ParsedQuotation | undefined> = new Array(files.length);
   const locked: LockedItem[] = [];
@@ -67,7 +70,8 @@ export async function parseFilesWithUnlock(
     }
   }
   if (locked.length) {
-    if (!(await askUser(locked))) throw Error("Import cancelled. Proposal unchanged.");
+    const hasOpenQuotes = slots.some(Boolean);
+    if (!(await askUser(locked, hasOpenQuotes))) throw Error("Import cancelled. Proposal unchanged.");
     for (const item of locked) if (item.status === "unlocked") slots[item.index] = item.quote;
   }
   const quotes = slots.filter((q): q is ParsedQuotation => Boolean(q));
@@ -81,12 +85,13 @@ const esc = (s: string) =>
 const BADGES: Record<LockStatus, string> = {
   locked: "",
   wrong: '<span class="unlock-badge bad">Wrong password</span>',
+  error: '<span class="unlock-badge err">Failed to open</span>',
   unlocked: '<span class="unlock-badge ok">Unlocked</span>',
   skipped: '<span class="unlock-badge skip">Skipped</span>',
 };
 
 /** One dialog for every locked file: a shared password bar plus a row per file. */
-export function askForPasswords(items: LockedItem[]): Promise<boolean> {
+export function askForPasswords(items: LockedItem[], hasOpenQuotes = false): Promise<boolean> {
   const dialog = document.getElementById("unlock-dialog") as HTMLDialogElement;
   const list = document.getElementById("unlock-list") as HTMLElement;
   const allInput = document.getElementById("f-unlock-all") as HTMLInputElement;
@@ -97,6 +102,8 @@ export function askForPasswords(items: LockedItem[]): Promise<boolean> {
     list.innerHTML = items
       .map((it, i) => {
         const open = it.status === "locked" || it.status === "wrong";
+        const errHtml =
+          it.status === "error" && it.errorMessage ? `<div class="unlock-error">${esc(it.errorMessage)}</div>` : "";
         return `<div class="unlock-row" data-row="${i}">
           <div class="unlock-name" title="${esc(it.name)}">${esc(it.name)}</div>
           ${open ? `<input type="password" class="unlock-input" data-pw="${i}" placeholder="Password" autocomplete="off" />
@@ -104,12 +111,13 @@ export function askForPasswords(items: LockedItem[]): Promise<boolean> {
           <button type="button" class="btn btn-sm btn-primary" data-unlock="${i}">Unlock</button>
           <button type="button" class="btn btn-sm" data-skip="${i}">Skip</button>` : ""}
           ${BADGES[it.status]}
+          ${errHtml}
         </div>`;
       })
       .join("");
     const stillOpen = items.some((it) => it.status === "locked" || it.status === "wrong");
     doneBtn.textContent = stillOpen ? "Continue without locked files" : "Continue";
-    doneBtn.disabled = !items.some((it) => it.status === "unlocked");
+    doneBtn.disabled = !(hasOpenQuotes || items.some((it) => it.status === "unlocked"));
   };
 
   return new Promise<boolean>((resolve) => {
@@ -134,8 +142,8 @@ export function askForPasswords(items: LockedItem[]): Promise<boolean> {
       try {
         await tryUnlock(items[i], pw);
       } catch (error) {
-        items[i].status = "wrong";
-        alert(error instanceof Error ? error.message : String(error));
+        items[i].status = "error";
+        items[i].errorMessage = error instanceof Error ? error.message : String(error);
       }
       draw();
       typed.forEach((value, idx) => {
@@ -160,10 +168,23 @@ export function askForPasswords(items: LockedItem[]): Promise<boolean> {
         }
       } else if (t.closest("#btn-unlock-all")) {
         const pw = allInput.value;
+        const typed = new Map<number, string>();
+        list.querySelectorAll<HTMLInputElement>("[data-pw]").forEach((el) => typed.set(Number(el.dataset.pw), el.value));
         for (const it of items) {
-          if (it.status === "locked" || it.status === "wrong") await tryUnlock(it, pw).catch(() => undefined);
+          if (it.status === "locked" || it.status === "wrong") {
+            try {
+              await tryUnlock(it, pw);
+            } catch (error) {
+              it.status = "error";
+              it.errorMessage = error instanceof Error ? error.message : String(error);
+            }
+          }
         }
         draw();
+        typed.forEach((value, idx) => {
+          const el = list.querySelector<HTMLInputElement>(`[data-pw="${idx}"]`);
+          if (el && items[idx].status !== "wrong") el.value = value;
+        });
       } else if (t.closest("#btn-unlock-done")) finish(true);
       else if (t.closest("#btn-unlock-cancel")) finish(false);
     };
