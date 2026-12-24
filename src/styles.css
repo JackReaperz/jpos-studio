@@ -63,8 +63,31 @@ html, body {
 button, input, select, textarea { font-family: inherit; color: inherit; }
 .hidden { display: none !important; }
 
-/* Floating 9999px Top Pill Bar */
-.topbar-wrap { position: sticky; top: 14px; z-index: 60; padding: 0 24px; }
+/* Floating 9999px Top Pill Bar (iPad standalone safe-area aware) */
+.topbar-wrap {
+  position: sticky;
+  top: 14px;
+  z-index: 60;
+  padding-top: max(8px, env(safe-area-inset-top));
+  padding-right: max(24px, env(safe-area-inset-right));
+  padding-left: max(24px, env(safe-area-inset-left));
+  padding-bottom: 0;
+}
+.sw-update-banner {
+  max-width: 1440px;
+  margin: 8px auto 0;
+  padding: 7px 14px;
+  border-radius: 10px;
+  background: var(--teal-soft);
+  border: 1px solid rgba(0, 169, 181, 0.45);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
 .topbar {
   max-width: 1440px;
   margin: 0 auto;
@@ -1249,7 +1272,12 @@ td.is-rec-col { background: var(--th-row-tint); }
 }
 
 @media (max-width: 720px) {
-  .topbar-wrap { padding: 8px 10px 4px; }
+  .topbar-wrap {
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-right: max(10px, env(safe-area-inset-right));
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-bottom: 4px;
+  }
   .topbar { border-radius: 18px; padding: 10px 14px; }
   .brand-sub { display: none; }
   .workspace { padding: 14px 12px 32px; gap: 18px; }

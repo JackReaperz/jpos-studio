@@ -41,6 +41,7 @@ import {
   deleteQuoteFromLibrary,
   ensureProfilesMigrated,
   getActiveProfileId,
+  hasMeaningfulDraftContent,
   isSharedPcMode,
   listProfiles,
   listSavedQuotes,
@@ -85,6 +86,8 @@ let pitchEnEdited = false;
 let pitchBmEdited = false;
 let pendingDraft: DraftEntry | null = null;
 let draftAutoSaveArmed = false;
+let hasUnsavedEdits = false;
+let swRegistration: ServiceWorkerRegistration | null = null;
 
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -120,6 +123,7 @@ function hideDraftBanner(): void {
 
 function scheduleAutoSave(): void {
   if (!draftAutoSaveArmed) return;
+  if (hasMeaningfulDraftContent(state)) hasUnsavedEdits = true;
   if (autoSaveTimer !== null) window.clearTimeout(autoSaveTimer);
   autoSaveTimer = window.setTimeout(() => {
     saveDraft(state, activeProfileId)
@@ -1755,13 +1759,40 @@ el("btn-close-changelog-x").addEventListener("click", () => changelogDialog.clos
 
 el("btn-debug-export").addEventListener("click", () => {
   if (!loadedParsedQuotes.length) return;
-  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.2.0";
+  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.2.1";
   downloadRedactedDebugJson(loadedParsedQuotes, appVer);
+});
+
+el("btn-force-refresh").addEventListener("click", async () => {
+  el("more-menu").removeAttribute("open");
+  try {
+    if (hasMeaningfulDraftContent(state)) {
+      await saveDraft(state, activeProfileId);
+    }
+    sessionStorage.removeItem("jpos_sw_reloaded");
+    sessionStorage.removeItem("jpos_css_healed");
+    await swRegistration?.update().catch(() => {});
+  } catch {
+    // Ignore storage/SW errors before reload
+  }
+  window.location.reload();
+});
+
+el("btn-sw-update-now").addEventListener("click", async () => {
+  try {
+    if (hasMeaningfulDraftContent(state)) {
+      await saveDraft(state, activeProfileId);
+    }
+    sessionStorage.setItem("jpos_sw_reloaded", "1");
+  } catch {
+    // Ignore
+  }
+  window.location.reload();
 });
 
 // Init (clean refresh + non-intrusive IndexedDB draft recovery)
 async function boot(): Promise<void> {
-  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.2.0";
+  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.2.1";
   const footerVer = el("editor-version-footer");
   if (footerVer) footerVer.textContent = `JPOS Studio · v${appVer} · Offline & PDPA-Safe`;
   const moreVer = el("more-version-label");
@@ -1802,17 +1833,40 @@ async function boot(): Promise<void> {
   ) {
     const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (hadController) {
-        el("decode-status").textContent =
-          "A newer version of JPOS Studio is ready. Reload when convenient to apply it.";
+      if (!hadController) return;
+      const cssApplied = Boolean(getComputedStyle(document.documentElement).getPropertyValue("--teal").trim());
+      const alreadyReloaded = (() => {
+        try {
+          return sessionStorage.getItem("jpos_sw_reloaded") === "1";
+        } catch {
+          return false;
+        }
+      })();
+      if ((!hasUnsavedEdits || !cssApplied) && !alreadyReloaded) {
+        try {
+          sessionStorage.setItem("jpos_sw_reloaded", "1");
+        } catch {
+          // Ignore
+        }
+        window.location.reload();
+        return;
       }
+      el("sw-update-banner")?.classList.remove("hidden");
+      el("decode-status").textContent =
+        "A newer version of JPOS Studio is ready. Tap 'Tap to Update' above to apply it.";
     });
     navigator.serviceWorker
-      .register("./sw.js")
+      .register("./sw.js", { updateViaCache: "none" })
       .then((reg) => {
+        swRegistration = reg;
         if (reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" });
       })
       .catch(() => {});
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        void swRegistration?.update().catch(() => {});
+      }
+    });
   }
 
   const qOrient = params.get("orient");

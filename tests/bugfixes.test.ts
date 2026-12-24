@@ -853,3 +853,32 @@ describe("v4.1.5 Regressions: DOCX Polish, 2-Date Appointment Close & Full BM Sy
     expect(bmPitch).not.toContain("\u2014");
   });
 });
+
+describe("v4.2.1 Hotfix: iPad PWA Network-First HTML, CSS Self-Heal & Safe-Area", () => {
+  it("uses Network-First with cache: no-cache for navigation requests and retains offline index.html fallback in src/sw.ts", () => {
+    const swSrc = readFileSync(resolve(process.cwd(), "src/sw.ts"), "utf-8");
+    expect(swSrc).toContain('request.mode === "navigate"');
+    expect(swSrc).toContain('cache: "no-cache"');
+    expect(swSrc).toContain("cache.match(indexHref)");
+    expect(swSrc).toContain("worker.clients.claim()");
+  });
+
+  it("registers ./sw.js with updateViaCache: none and loop-guarded reload handler in src/main.ts", () => {
+    const mainSrc = readFileSync(resolve(process.cwd(), "src/main.ts"), "utf-8");
+    expect(mainSrc).toContain('register("./sw.js", { updateViaCache: "none" })');
+    expect(mainSrc).toContain("jpos_sw_reloaded");
+    expect(mainSrc).toContain("visibilitychange");
+    expect(mainSrc).toContain("btn-force-refresh");
+  });
+
+  it("includes loop-guarded stylesheet recovery script in index.html and safe-area-inset-top in src/styles.css", () => {
+    const indexSrc = readFileSync(resolve(process.cwd(), "index.html"), "utf-8");
+    const cssSrc = readFileSync(resolve(process.cwd(), "src/styles.css"), "utf-8");
+    const changelog = readFileSync(resolve(process.cwd(), "CHANGELOG.md"), "utf-8");
+    expect(indexSrc).toContain("jpos_css_healed");
+    expect(indexSrc).toContain("healStaleStylesheet");
+    expect(cssSrc).toContain("env(safe-area-inset-top)");
+    expect(changelog).toContain("v4.2.1");
+    expect(changelog).not.toContain("\u2014");
+  });
+});

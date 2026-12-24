@@ -1,5 +1,18 @@
 # JPOS Studio - Patch Notes
 
+## Patch v4.2.1 (2026-12-24) - "iPad Home Screen PWA Hotfix"
+
+### New & Improved
+- **1-Tap "Force Refresh / Check Update"**: Added a dedicated refresh option inside the `...` menu so iPad Home Screen PWA users (without a browser refresh bar) can check for updates anytime while preserving their autosaved draft.
+- **Auto-Update on iPad Resume**: Waking the Home Screen app from the background now quietly checks for new releases and reloads cleanly when idle (or shows a `Tap to Update` banner if you have active edits).
+
+### Bug Fixes
+- **Fixed Unstyled HTML / Broken CSS on iPad Home Screen PWAs**: Navigations now fetch fresh `index.html` over the network first (with offline cache fallback), and a loop-guarded stylesheet recovery script self-heals any stale cache automatically.
+  - *Dev Note*: Serving `index.html` Cache-First while deleting older hashed asset caches on Service Worker activation caused standalone iPad PWAs to request deleted `.css` and `.js` hashes.
+- **Fixed iPad Status Bar Overlapping Top `JPOS` Logo**: Added `env(safe-area-inset-top)` padding to `.topbar-wrap` so the floating header sits cleanly below the clock and status bar in standalone mode.
+
+---
+
 ## Patch v4.2.0 (2026-12-24) - "Universal MPOS Parser, Product Catalog & Trap Detection"
 
 ### New & Improved

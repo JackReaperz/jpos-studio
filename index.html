@@ -57,6 +57,7 @@
               <div class="more-divider"></div>
               <button type="button" id="btn-open-help" class="more-item">? Help &amp; Quick Tour</button>
               <button type="button" id="btn-open-changelog" class="more-item">What's New (Patch Notes)</button>
+              <button type="button" id="btn-force-refresh" class="more-item">Force Refresh / Check Update</button>
               <button type="button" id="btn-share-docx" class="more-item">Share Word (.docx) via iPad / OS</button>
               <button type="button" id="btn-load-sample" class="more-item">Load Sample (3-Option Evo)</button>
               <button type="button" id="btn-reset-all" class="more-item more-danger">Reset All...</button>
@@ -66,6 +67,11 @@
           </details>
         </div>
       </header>
+    </div>
+
+    <div id="sw-update-banner" class="sw-update-banner hidden" role="status" aria-live="polite">
+      <span>A newer version of JPOS Studio is ready.</span>
+      <button type="button" id="btn-sw-update-now" class="btn btn-sm btn-primary">Tap to Update</button>
     </div>
 
     <main class="workspace">
@@ -735,5 +741,43 @@
   <div id="print-root"></div>
 
   <script type="module" src="/src/main.ts"></script>
+  <script>
+    (function () {
+      function healStaleStylesheet() {
+        try {
+          if (sessionStorage.getItem("jpos_css_healed") === "1") return;
+          sessionStorage.setItem("jpos_css_healed", "1");
+          var tasks = [];
+          if ("serviceWorker" in navigator) {
+            tasks.push(
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                return Promise.all(regs.map(function (r) { return r.unregister(); }));
+              }).catch(function () {})
+            );
+          }
+          if ("caches" in window) {
+            tasks.push(
+              caches.keys().then(function (keys) {
+                return Promise.all(
+                  keys.filter(function (k) { return k.indexOf("jpos:") === 0; }).map(function (k) { return caches.delete(k); })
+                );
+              }).catch(function () {})
+            );
+          }
+          Promise.all(tasks).finally(function () { window.location.reload(); });
+        } catch (e) {}
+      }
+      document.addEventListener("error", function (ev) {
+        var t = ev.target;
+        if (t && t.tagName === "LINK" && t.rel === "stylesheet") healStaleStylesheet();
+      }, true);
+      window.addEventListener("load", function () {
+        try {
+          var teal = getComputedStyle(document.documentElement).getPropertyValue("--teal").trim();
+          if (!teal) healStaleStylesheet();
+        } catch (e) {}
+      });
+    })();
+  </script>
 </body>
 </html>
