@@ -94,6 +94,13 @@
               <button type="button" id="btn-clear-pdfs" class="btn btn-sm">Clear</button>
             </div>
           </summary>
+          <div id="draft-recovery-banner" class="draft-banner hidden" role="status" aria-live="polite">
+            <div id="draft-banner-text" class="draft-banner-text"></div>
+            <div class="draft-banner-actions">
+              <button type="button" id="btn-restore-draft" class="btn btn-sm btn-primary">Restore Draft</button>
+              <button type="button" id="btn-dismiss-draft" class="btn btn-sm">Dismiss</button>
+            </div>
+          </div>
           <div id="dropzone" class="dropzone" tabindex="0">
             <strong>Drop up to 5 MPOS PDF files here, or click to select</strong>
             <p>Decodes shifted Great Eastern PDF text locally on your device (RM0 API cost, private).</p>
@@ -407,6 +414,13 @@
           </div>
 
           <div id="tab-pitch" class="hidden">
+            <div class="pitch-template-bar" role="tablist" aria-label="WhatsApp Pitch Templates">
+              <button type="button" class="pitch-tpl-btn active" data-pitch-tpl="followup" role="tab" aria-selected="true">1. Warm Follow-Up</button>
+              <button type="button" class="pitch-tpl-btn" data-pitch-tpl="cold_blast" role="tab" aria-selected="false">2. Cold Blast</button>
+              <button type="button" class="pitch-tpl-btn" data-pitch-tpl="hot_closer" role="tab" aria-selected="false">3. Hot Closer</button>
+              <button type="button" class="pitch-tpl-btn" data-pitch-tpl="warm_reconnect" role="tab" aria-selected="false">4. Warm Reconnect</button>
+              <button type="button" class="pitch-tpl-btn" data-pitch-tpl="mini_table" role="tab" aria-selected="false">5. Mini-Table</button>
+            </div>
             <div class="wa-slot-bar">
               <div class="field">
                 <label for="f-slot-en">Meeting Slot (EN) - Used in Closing Line</label>

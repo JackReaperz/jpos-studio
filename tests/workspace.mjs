@@ -44,8 +44,16 @@ export async function verifyWorkspace(browser, url) {
       assert.match(await find("#decode-status").textContent(), /Loaded .*3-option/);
       assert.equal(await page.evaluate(() => localStorage.getItem("jpos_seen_tutorial_v1")), "1");
       assert.equal(await page.locator("#tab-sheet th.opt-th").count(), 3);
+      // Wait for debounced draft autosave (~800ms), then reload to verify clean boot + draft recovery banner
+      await page.waitForTimeout(950);
       await page.reload();
       await find("#tab-sheet .proposal-sheet").waitFor({ state: "attached" });
+      // Clean boot starts blank (1 option) and offers the non-intrusive draft recovery banner
+      assert.equal(await page.locator("#tab-sheet th.opt-th").count(), 1);
+      await find("#draft-recovery-banner").waitFor({ state: "visible" });
+      await tap("#btn-restore-draft");
+      assert.equal(await page.locator("#tab-sheet th.opt-th").count(), 3);
+      assert.ok(await find("#draft-recovery-banner").isHidden());
       // Wait past the 180 ms first-visit timer before asserting the tour stayed closed.
       await page.waitForTimeout(300);
       assert.ok(!(await help.isVisible()));
@@ -100,6 +108,8 @@ export async function verifyWorkspace(browser, url) {
         assert.ok(changed > original + 45);
         await page.reload();
         await find("#tab-sheet .scb-name").waitFor();
+        await find("#draft-recovery-banner").waitFor({ state: "visible" });
+        await tap("#btn-restore-draft");
         assert.ok(Math.abs((await editorWidth()) - changed) < 2);
         if (touch) {
           await handle.tap();

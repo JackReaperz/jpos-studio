@@ -15,12 +15,17 @@ import {
   validateCashValueYearsInput,
 } from "../src/mpos-parser";
 import {
+  buildNanoBananaPrompt,
   buildSummarySheetHtml,
+  buildWhatsAppPitches,
+  detectPlanArchetype,
+  detectPromotion,
   formatAdvisorContact,
   PLAN_THEMES,
   resolveAdvisorNote,
   resolvePlanTheme,
   visiblePlan,
+  WHATSAPP_PITCH_TEMPLATES,
 } from "../src/proposal-renderer";
 import {
   CONCEPT_FRAMES,
@@ -607,6 +612,7 @@ describe("v4.1.3 Regressions: Word Export, CI Note BM Translation & Changelog", 
 
   it("includes v4.1.3 and full historical patch notes in CHANGELOG.md with zero em dashes", () => {
     const changelog = readFileSync(resolve(process.cwd(), "CHANGELOG.md"), "utf-8");
+    expect(changelog).toContain("v4.1.4");
     expect(changelog).toContain("v4.1.3");
     expect(changelog).toContain("v4.1.2");
     expect(changelog).toContain("v4.1.1");
@@ -614,5 +620,153 @@ describe("v4.1.3 Regressions: Word Export, CI Note BM Translation & Changelog", 
     expect(changelog).toContain("v4.0.0");
     expect(changelog).toContain("v1.0.0");
     expect(changelog).not.toContain("\u2014");
+  });
+});
+
+describe("v4.1.4 Regressions: DOCX Fixed Grid, Draft Recovery, Nano Banana & 5 WhatsApp Templates", () => {
+  const originalLocalStorage = globalThis.localStorage;
+  let lsData: Map<string, string>;
+
+  beforeEach(() => {
+    idbStore.clear();
+    idbMocks.failSet = false;
+    lsData = new Map<string, string>();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => lsData.get(k) ?? null,
+        setItem: (k: string, v: string) => lsData.set(k, v),
+        removeItem: (k: string) => lsData.delete(k),
+      },
+    });
+  });
+
+  afterEach(() => {
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: originalLocalStorage,
+    });
+  });
+
+  it("writes fixed tblLayout, tblGrid, and >= 1200 dxa gridCol widths for 1, 3, and 5 options in portrait and landscape", async () => {
+    for (const optionCount of [1, 3, 5] as const) {
+      const options = Array.from({ length: optionCount }, (_, i) => ({
+        label: `Option ${String.fromCharCode(65 + i)}`,
+        plan_name: "i-Great Evo",
+        plan_theme: "shield" as const,
+        sum_covered_myr: 100000 + i * 50000,
+        monthly_myr: 200 + i * 60,
+        annual_myr: (200 + i * 60) * 12,
+        recommended: i === Math.min(1, optionCount - 1),
+      }));
+      const matrix_rows = [
+        {
+          section: "Protection & Benefits",
+          label: "Death / TPD",
+          values: options.map((o) => `RM${Number(o.sum_covered_myr).toLocaleString("en-MY")}`),
+        },
+        {
+          section: "Medical & Hospitalization",
+          label: "Annual Limit",
+          values: options.map(() => "RM2,000,000"),
+        },
+      ];
+      for (const orientation of ["portrait", "landscape"] as const) {
+        const state = makeBaseState({ orientation, options, matrix_rows });
+        const blob = await wordBlob(state);
+        const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+        const xml = strFromU8(files["word/document.xml"]);
+
+        expect(xml).toMatch(/<w:tblLayout[^>]*w:type="fixed"/);
+        expect(xml).toContain("<w:tblGrid>");
+        const widths = Array.from(xml.matchAll(/<w:gridCol[^>]*w:w="(\d+)"/g), (m) => Number(m[1]));
+        expect(widths.length).toBeGreaterThanOrEqual(optionCount + 1);
+        for (const w of widths) {
+          expect(w).toBeGreaterThanOrEqual(1200);
+        }
+        expect(xml).not.toContain("\u2014");
+      }
+    }
+  });
+
+  it("saves, loads, and dismisses autosave drafts under draft:<profileId> without overwriting active state", async () => {
+    const { saveDraft, loadDraft, clearDraft, loadActiveState } = await import("../src/storage");
+    const draftState = makeBaseState({ client_name: "Farah", plan_name: "i-Great Evo" });
+
+    expect(await saveDraft(draftState, "prof_a")).toBe(true);
+    expect(idbStore.has("draft:prof_a")).toBe(true);
+    // Clean boot does not rely on active state auto-hydration
+    expect(await loadActiveState("prof_a")).toBeNull();
+
+    const loaded = await loadDraft("prof_a");
+    expect(loaded).not.toBeNull();
+    expect(loaded?.clientLabel).toBe("Farah");
+    expect(loaded?.planLabel).toBe("i-Great Evo");
+    expect(loaded?.state.client_name).toBe("Farah");
+
+    await clearDraft("prof_a");
+    expect(await loadDraft("prof_a")).toBeNull();
+  });
+
+  it("detects plan archetypes and promo keywords in Nano Banana editorial brief without table duplication", () => {
+    const medState = makeBaseState({
+      plan_name: "i-Great Evo (i-Medi Signature)",
+      plan_theme: "signature",
+      campaign_banner: "Free 1 Month Cashback Promo",
+    });
+    expect(detectPlanArchetype(medState)).toBe("medical_shield");
+    expect(detectPromotion(medState)).toContain("Free 1 Month Cashback Promo");
+
+    const prompt = buildNanoBananaPrompt(medState);
+    expect(prompt).toContain("Plan Archetype: Medical Shield");
+    expect(prompt).toContain("Promotional Badge Callout");
+    expect(prompt).toContain("3 Benefit-in-Action Callouts");
+    expect(prompt).not.toMatch(/Side-by-Side Comparison Columns/i);
+    expect(prompt).not.toContain("\u2014");
+
+    const wealthState = makeBaseState({
+      plan_name: "i-Great Majestik",
+      plan_theme: "majestik",
+      age: 35,
+      matrix_rows: [{ section: "Plan Overview", label: "Total Maturity Benefit", values: ["RM91,000"] }],
+    });
+    expect(detectPlanArchetype(wealthState)).toBe("wealth_legacy");
+
+    const childState = makeBaseState({
+      plan_name: "i-Great Evo Junior",
+      age: 6,
+      matrix_rows: [{ section: "Medical & Hospitalization", label: "Room & Board", values: ["RM200 (Up to Age 25)"] }],
+    });
+    expect(detectPlanArchetype(childState)).toBe("child_milestone");
+
+    const promoFromCustomField = makeBaseState({
+      campaign_banner: "",
+      campaign_banner_bm: "",
+      custom_fields: [{ label: "Special Offer", value: "Percuma 2 bulan sumbangan" }],
+    });
+    expect(detectPromotion(promoFromCustomField)).toContain("Percuma 2 bulan");
+  });
+
+  it("generates all 5 WhatsApp pitch templates in EN and BM with non-empty copy and zero em dashes", () => {
+    const state = makeBaseState({
+      campaign_banner: "Cashback Promo ends this month",
+      advisor_name: "Ali",
+      agency_phone: "012-3456789",
+    });
+    expect(WHATSAPP_PITCH_TEMPLATES).toHaveLength(5);
+    for (const tpl of WHATSAPP_PITCH_TEMPLATES) {
+      const res = buildWhatsAppPitches(state, tpl.id);
+      expect(res.en.trim().length).toBeGreaterThan(40);
+      expect(res.bm.trim().length).toBeGreaterThan(40);
+      expect(res.en).not.toContain("\u2014");
+      expect(res.bm).not.toContain("\u2014");
+    }
+
+    // Cold blast works cleanly even without a client name
+    const nameless = buildWhatsAppPitches(makeBaseState({ client_name: "" }), "cold_blast");
+    expect(nameless.en).toContain("Hi there,");
+    expect(nameless.bm).toContain("Salam sejahtera,");
+    expect(nameless.en).not.toContain("\u2014");
+    expect(nameless.bm).not.toContain("\u2014");
   });
 });

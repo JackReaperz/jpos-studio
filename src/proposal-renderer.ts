@@ -943,39 +943,315 @@ export async function exportPdf(state: ProposalState): Promise<void> {
   window.print();
 }
 
-export function buildNanoBananaPrompt(state: ProposalState): string {
+export type PlanArchetype =
+  | "medical_shield"
+  | "wealth_legacy"
+  | "income_ci"
+  | "child_milestone"
+  | "universal_life";
+
+export type WhatsAppTemplateId = "followup" | "cold_blast" | "hot_closer" | "warm_reconnect" | "mini_table";
+
+export const WHATSAPP_PITCH_TEMPLATES: ReadonlyArray<{ id: WhatsAppTemplateId; label: string }> = [
+  { id: "followup", label: "1. Warm Follow-Up" },
+  { id: "cold_blast", label: "2. Cold Blast" },
+  { id: "hot_closer", label: "3. Hot Closer" },
+  { id: "warm_reconnect", label: "4. Warm Reconnect" },
+  { id: "mini_table", label: "5. Mini-Table" },
+];
+
+const PROMO_KEYWORD_RE = /\b(promo|free|cashback|rebate|bonus|waiver|campaign|percuma|rebat|promosi)\b/i;
+
+export function detectPlanArchetype(state: ProposalState): PlanArchetype {
+  const rows = Array.isArray(state.matrix_rows) ? state.matrix_rows : [];
+  const rowText = rows.map((r) => `${r.label || ""} ${(r.values || []).join(" ")}`).join(" ");
+  const planText = `${state.plan_name || ""} ${(state.options || []).map((o) => o.plan_name || "").join(" ")}`;
+  const combined = `${planText} ${rowText}`;
+  const ageNum = Number(state.age);
+
+  if (
+    /\b(?:junior|child|kid|education)\b/i.test(combined) ||
+    /\bup\s+to\s+age\s+25\b|\bage\s*25\b/i.test(combined) ||
+    (Number.isFinite(ageNum) && ageNum > 0 && ageNum <= 16)
+  ) {
+    return "child_milestone";
+  }
+  if (
+    state.plan_theme === "majestik" ||
+    state.plan_theme === "megaplus" ||
+    /\b(?:majestik|mega\s*plus|wealth|savings|maturity\s+benefit|surrender\s+value|investment\s+booster)\b/i.test(
+      combined,
+    )
+  ) {
+    return "wealth_legacy";
+  }
+  if (
+    /\b(?:i-medi|medi\s+signature|medi\s+evolusi|medi\s+shield|medical|hospital|room\s*&\s*board|annual\s*limit|deductible)\b/i.test(
+      combined,
+    ) ||
+    state.plan_theme === "signature" ||
+    state.plan_theme === "evolusi" ||
+    state.plan_theme === "shield"
+  ) {
+    return "medical_shield";
+  }
+  if (/\b(?:evo|critical\s*illness|\bci\b|early\s*ci|waiver|income)\b/i.test(combined)) {
+    return "income_ci";
+  }
+  return "universal_life";
+}
+
+export function detectPromotion(state: ProposalState): string {
+  const candidates: string[] = [];
+  if (state.campaign_banner?.trim()) candidates.push(state.campaign_banner.trim());
+  if (state.campaign_banner_bm?.trim()) candidates.push(state.campaign_banner_bm.trim());
+  for (const field of state.custom_fields || []) {
+    const joined = `${field.label || ""}: ${field.value || ""}`.trim();
+    if (joined && joined !== ":") candidates.push(joined);
+  }
+  for (const text of candidates) {
+    if (PROMO_KEYWORD_RE.test(text)) {
+      return sanitizeNoEmDash(text);
+    }
+  }
+  return "";
+}
+
+export interface StoryHighlightCard {
+  kicker: string;
+  value: string;
+  meaning: string;
+}
+
+export function extractStoryHighlights(rawState: ProposalState, lang: DocLang = "en"): StoryHighlightCard[] {
+  const state = visibleProposal(rawState);
+  const isBm = lang === "bm";
+  const options = state.options;
+  const focusIdx = Math.max(
+    0,
+    options.findIndex((o) => o.recommended),
+  );
+  const rows = getResolvedMatrixRows(state, options);
+  const cards: StoryHighlightCard[] = [];
+  const usedLabels = new Set<string>();
+
+  const pickVal = (row: MatrixRow): string => {
+    const raw = String((row.values && row.values[focusIdx]) || "").trim();
+    if (!raw || raw === "-" || /^(?:not\s*included|tidak\s*termasuk|n\/?a|no|none)$/i.test(raw)) return "";
+    const firstLine = raw.split(/\n/)[0].trim();
+    return sanitizeNoEmDash(isBm ? translateCommonPhrase(firstLine, lang) : firstLine);
+  };
+
+  const findRow = (re: RegExp) =>
+    rows.find((r) => !usedLabels.has(r.label) && re.test(r.label || "") && pickVal(r));
+
+  // 1. Core Hibah / Death / Maturity
+  const coverRow = rows.find((r) => isCoverRow(r) && !/khairat|compassionate/i.test(r.label || ""));
+  const coreRow =
+    coverRow || findRow(/^(?!.*(?:khairat|compassionate)).*(?:death|tpd|hibah|maturity\s+benefit)/i);
+  if (coreRow) {
+    usedLabels.add(coreRow.label);
+    const val = pickVal(coreRow) || (isBm ? "Tidak dinyatakan" : "Not specified");
+    cards.push({
+      kicker: isBm ? "PERLINDUNGAN TERAS" : "CORE PROTECTION",
+      value: val,
+      meaning: isBm
+        ? "Dana segera untuk melindungi keluarga & komitmen utama"
+        : "Immediate family liquidity & income protection fund",
+    });
+  } else if (options[focusIdx]) {
+    const cov = coverageText(state, focusIdx);
+    cards.push({
+      kicker: isBm ? "PERLINDUNGAN TERAS" : "CORE PROTECTION",
+      value: cov === "-" ? (isBm ? "Tidak dinyatakan" : "Not specified") : cov,
+      meaning: isBm
+        ? "Asas perlindungan kewangan jangka panjang"
+        : "Foundational financial protection for your priorities",
+    });
+  }
+
+  // 2. Medical Shield OR Critical Illness
+  const medRow = findRow(/annual\s*limit|overall\s*limit|room\s*&\s*board/i);
+  const ciRow = findRow(/critical\s*illness|\bci\b|early\s*lifetime/i);
+  if (medRow) {
+    usedLabels.add(medRow.label);
+    cards.push({
+      kicker: isBm ? "PERISAI PERUBATAN" : "MEDICAL SHIELD",
+      value: pickVal(medRow),
+      meaning: isBm
+        ? "Lindungi simpanan daripada kos rawatan hospital tinggi"
+        : "Shields personal savings from major hospital bills",
+    });
+  } else if (ciRow) {
+    usedLabels.add(ciRow.label);
+    cards.push({
+      kicker: isBm ? "DANA PENYAKIT KRITIKAL" : "CRITICAL ILLNESS BUFFER",
+      value: pickVal(ciRow),
+      meaning: isBm
+        ? "Tunai sekaligus untuk pemulihan & kos sara hidup"
+        : "Lump-sum recovery cash while focusing on health",
+    });
+  }
+
+  // 3. Secondary distinct highlight: CI (if medical took #2), Waiver, Cash Value, Booster, or Khairat
+  const thirdRow =
+    (medRow ? findRow(/critical\s*illness|\bci\b|early\s*lifetime/i) : undefined) ||
+    findRow(/waiver|pengecualian/i) ||
+    findRow(/year\s*\d+\s*(?:cash|surrender)|maturity\s+benefit|booster/i) ||
+    findRow(/khairat|compassionate|accident/i);
+
+  if (thirdRow) {
+    usedLabels.add(thirdRow.label);
+    const lbl = thirdRow.label || "";
+    const isCv = /cash|surrender|maturity|booster/i.test(lbl);
+    const isWaiver = /waiver|pengecualian/i.test(lbl);
+    cards.push({
+      kicker: isCv
+        ? isBm
+          ? "NILAI TUNAI / MATANG"
+          : "LONG-TERM VALUE"
+        : isWaiver
+          ? isBm
+            ? "PENGECUALIAN SUMBANGAN"
+            : "CONTRIBUTION WAIVER"
+          : sanitizeNoEmDash(translateRowLabel(lbl, lang)).toUpperCase(),
+      value: pickVal(thirdRow),
+      meaning: isCv
+        ? isBm
+          ? "Unjuran nilai simpanan jangka panjang (tidak dijamin)"
+          : "Projected long-term value build-up (non-guaranteed)"
+        : isWaiver
+          ? isBm
+            ? "Pelan kekal aktif jika risiko berlaku"
+            : "Keeps your protection active if illness or TPD strikes"
+          : isBm
+            ? "Manfaat tambahan melengkapkan pelan anda"
+            : "Added protection layer built into your plan",
+    });
+  }
+
+  // Fill up to 3 cards from any remaining populated rows
+  for (const row of rows) {
+    if (cards.length >= 3) break;
+    if (usedLabels.has(row.label)) continue;
+    const val = pickVal(row);
+    if (!val) continue;
+    usedLabels.add(row.label);
+    cards.push({
+      kicker: sanitizeNoEmDash(translateRowLabel(row.label, lang)).toUpperCase(),
+      value: val,
+      meaning: isBm ? "Sebahagian daripada manfaat pelan" : "Included benefit highlight from your illustration",
+    });
+  }
+
+  while (cards.length < 3) {
+    cards.push({
+      kicker: isBm ? "PERANCANGAN FLEKSIBEL" : "FLEXIBLE PLANNING",
+      value: options[focusIdx] ? `${fmtRm(options[focusIdx].monthly_myr)}${isBm ? "/bln" : "/mo"}` : "-",
+      meaning: isBm
+        ? "Boleh dilaras mengikut bajet dan matlamat keluarga"
+        : "Tailored to your monthly comfort and family goals",
+    });
+  }
+
+  return cards.slice(0, 3);
+}
+
+const ARCHETYPE_BRIEFS: Record<
+  PlanArchetype,
+  { name: string; headlineEn: string; headlineBm: string; visualScene: string }
+> = {
+  medical_shield: {
+    name: "Medical Shield",
+    headlineEn: "Protect Your Savings When Hospital Bills Hit",
+    headlineBm: "Lindungi Simpanan Anda Apabila Bil Hospital Tiba",
+    visualScene:
+      "Warm modern Malaysian private-wealth editorial scene: a calm architectural glass sanctuary shielding a family home and savings jar from unexpected hospital costs, rendered with subtle translucent teal light-shield geometry.",
+  },
+  wealth_legacy: {
+    name: "Wealth & Legacy Savings",
+    headlineEn: "Build Disciplined Long-Term Wealth & Legacy",
+    headlineBm: "Bina Kekayaan & Legasi Jangka Panjang Secara Berdisiplin",
+    visualScene:
+      "Refined private-wealth editorial illustration of a rising golden horizon and structured architectural steps symbolizing steady savings growth, milestone boosters, and generational legacy.",
+  },
+  income_ci: {
+    name: "Income & Critical Illness Protection",
+    headlineEn: "Keep Your Family's Income Flowing No Matter What",
+    headlineBm: "Pastikan Aliran Pendapatan Keluarga Kekal Terjaga",
+    visualScene:
+      "Editorial visual metaphor of a steady golden bridge connecting a working professional's income engine to home commitments, family lifestyle, and recovery peace of mind.",
+  },
+  child_milestone: {
+    name: "Child Milestone & Education",
+    headlineEn: "Guard Their Health Today & Dreams Tomorrow",
+    headlineBm: "Lindungi Kesihatan Hari Ini & Impian Masa Depan Anak",
+    visualScene:
+      "Bright, reassuring editorial illustration of a young child's growth path from early years to university graduation under a warm protective canopy.",
+  },
+  universal_life: {
+    name: "Universal Life Protection",
+    headlineEn: "Real-World Protection for What Matters Most",
+    headlineBm: "Perlindungan Nyata untuk Perkara Paling Bermakna",
+    visualScene:
+      "Clean private-wealth lifestyle scene illustrating three real-world pillars: steady family income, a medical/crisis safety buffer, and lasting legacy transfer.",
+  },
+};
+
+export function buildNanoBananaPrompt(rawState: ProposalState): string {
+  const state = visibleProposal(rawState);
   const terms = getTerminology(state.product_line);
+  const lang: DocLang = state.doc_lang === "bm" ? "bm" : "en";
   const isLandscape = state.orientation === "landscape";
   const ratioDesc = isLandscape
-    ? "16:9 widescreen landscape infographic (1600x900)"
-    : "4:5 vertical mobile infographic (1080x1350)";
-  state = visibleProposal(state);
+    ? "16:9 widescreen landscape poster (1600x900)"
+    : "4:5 vertical mobile story poster (1080x1350)";
+
+  const archetype = detectPlanArchetype(state);
+  const archetypeInfo = ARCHETYPE_BRIEFS[archetype];
+  const frameKey = state.concept_frame_key || "";
+  const frame = frameKey ? CONCEPT_FRAMES[frameKey] : undefined;
+  const promo = detectPromotion(state);
+  const highlights = extractStoryHighlights(state, lang);
   const options = state.options;
-  const matrixRows = getResolvedMatrixRows(state, options);
+  const recOpt = options.find((o) => o.recommended);
+  const monthlyNums = options
+    .map((o) => Number(o.monthly_myr))
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .sort((a, b) => a - b);
 
-  const optLines = options.map((opt, idx) => {
-    const rec = opt.recommended ? " [RECOMMENDED GOLD/AMBER HIGHLIGHT]" : "";
-    return `Column ${idx + 1}: ${sanitizeNoEmDash(opt.label)}${rec} | ${fmtRm(opt.monthly_myr)}/mo (${fmtRm(opt.annual_myr)}/yr) | ${terms.coverLabel}: ${coverageText(state, idx)}`;
-  });
+  const priceSpotlight = recOpt
+    ? `Recommended Spotlight: ${sanitizeNoEmDash(recOpt.label)} at ${fmtRm(recOpt.monthly_myr)}/mo (${fmtRm(recOpt.annual_myr)}/yr)`
+    : monthlyNums.length > 1
+      ? `Monthly Range: From ${fmtRm(monthlyNums[0])}/mo to ${fmtRm(monthlyNums[monthlyNums.length - 1])}/mo`
+      : options[0]
+        ? `Monthly Contribution: ${fmtRm(options[0].monthly_myr)}/mo`
+        : "Flexible monthly contribution tiers";
 
-  const gapRows: string[] = [];
-  matrixRows.slice(0, 6).forEach((row) => {
-    const vals = (row.values || [])
-      .slice(0, options.length)
-      .map((v) => (!v?.trim() || v.trim() === "-" ? "Not specified" : v.replace(/\n/g, " / ")));
-    gapRows.push(`- ${sanitizeNoEmDash(row.label).replace(/\n/g, " ")}: ${vals.join(" | ")}`);
-  });
+  const conceptLine = frame
+    ? `Advisory Concept Angle: ${sanitizeNoEmDash(lang === "bm" ? frame.bm : frame.en)}`
+    : "Life-Application Angle: Universal protection showing how this plan safeguards real-world priorities (family income, medical/crisis buffer, and long-term legacy).";
 
-  const promoLine = state.campaign_banner ? `\nPromo Banner Strip: "${sanitizeNoEmDash(state.campaign_banner)}"` : "";
+  const promoBlock = promo
+    ? `\nPromotional Badge Callout (high-contrast amber/gold ribbon): "${promo}"`
+    : "";
+
+  const headline = `${sanitizeNoEmDash(state.plan_name || "Personal Protection")} - ${lang === "bm" ? archetypeInfo.headlineBm : archetypeInfo.headlineEn}`;
+  const contactLine = formatAdvisorContact(state, lang);
 
   return sanitizeNoEmDash(
-    `Create a sleek, modern private-wealth insurance comparison poster in ${ratioDesc}.\n` +
-      `Style & Colors: Icon Legacy editorial design on Deep Ocean Teal (#071418) background with crisp hairline borders (#16343E), Icon Legacy Teal (#00A9B5) accents, ${options.some(o => o.recommended) ? "Warm Amber/Gold (#F5A623) badge on the selected recommendation," : "no recommendation badge,"} and clean Manrope + JetBrains Mono typography. Keep layout minimal with generous breathing space and zero clutter.\n` +
-      `Header: "ICON LEGACY | ${terms.operator.toUpperCase()}" | Title: "${sanitizeNoEmDash(state.client_name || "Client")}'s ${sanitizeNoEmDash(state.plan_name || "Protection")} Options" (${state.age ? `Age ${state.age}, ` : ""}${formatSmokerDisplay(state.smoker, false)}).\n` +
-      `Side-by-Side Comparison Columns:\n${optLines.join("\n")}\n` +
-      `Key Benefit & Gap Matrix Rows (highlight any "Not Included" cells subtly in muted gray and checkmarks in Teal):\n${gapRows.join("\n")}` +
-      promoLine +
-      `\nFooter micro-text: "${terms.operator} illustration summary. Actual terms follow underwriting & official PDS."`,
+    `Create an editorial private-wealth life-application visual poster in ${ratioDesc}. Do NOT draw a spreadsheet or data matrix.\n` +
+      `Plan Archetype: ${archetypeInfo.name}\n` +
+      `Visual Metaphor & Scene: ${archetypeInfo.visualScene}\n` +
+      `${conceptLine}\n` +
+      `Art Direction: Icon Legacy luxury editorial aesthetic on Deep Ocean Teal (#071418) canvas, Icon Legacy Teal (#00A9B5) accents, Warm Amber (#F5A623) highlights, generous breathing room, Manrope + Inter typography.\n` +
+      `Bold Headline: "${headline}"\n` +
+      `Client Context Pill: "${sanitizeNoEmDash(state.client_name || "Valued Client")}${state.age ? ` · Age ${state.age}` : ""} · ${formatSmokerDisplay(state.smoker, lang === "bm")}"` +
+      promoBlock +
+      `\n3 Benefit-in-Action Callouts:\n` +
+      highlights.map((h, i) => `${i + 1}. ${h.kicker}: ${h.value} - ${h.meaning}`).join("\n") +
+      `\nContribution Spotlight: ${priceSpotlight}\n` +
+      `Advisor Footer: "${contactLine} · Icon Legacy | ${terms.operator}. For illustration only; actual terms follow underwriting & official PDS."`,
   );
 }
 
@@ -987,10 +1263,11 @@ function detectGapPitch(state: ProposalState, options: OptionItem[]): { en: stri
 
   for (const row of state.matrix_rows) {
     const vals = row.values || [];
-    // Only compare explicitly confirmed benefits. Empty, N/A, costs and projections are not proof.
-    if (/^(Protection & Benefits|Benefit & Features|Medical & Hospitalization)$/i.test(row.section) &&
-        /^(not included|tidak termasuk|no|none)$/i.test(vals[0]?.trim()) &&
-        /^(included|termasuk|yes|✓)$/i.test(vals[recIdx]?.trim())) {
+    if (
+      /^(Protection & Benefits|Benefit & Features|Medical & Hospitalization)$/i.test(row.section) &&
+      /^(not included|tidak termasuk|no|none)$/i.test(vals[0]?.trim()) &&
+      /^(included|termasuk|yes|✓)$/i.test(vals[recIdx]?.trim())
+    ) {
       const feat = sanitizeNoEmDash(row.label || "extra protection").replace(/\n/g, " ");
       return {
         en: `\n\nQuick heads-up: ${baseLabel} leaves out ${feat}, whereas ${recLabel} already covers it.`,
@@ -1001,14 +1278,28 @@ function detectGapPitch(state: ProposalState, options: OptionItem[]): { en: stri
   return { en: "", bm: "" };
 }
 
-export function buildWhatsAppPitches(state: ProposalState) {
+export function buildWhatsAppPitches(rawState: ProposalState, templateId: WhatsAppTemplateId = "followup") {
+  const state = visibleProposal(rawState);
   const terms = getTerminology(state.product_line);
-  const clientName = sanitizeNoEmDash(state.client_name || "there");
-  state = visibleProposal(state);
+  const rawName = sanitizeNoEmDash(state.client_name || "").trim();
+  const clientName = rawName || "there";
+  const clientNameBm = rawName || "anda";
   const planName = sanitizeNoEmDash(state.plan_name || "Protection");
   const options = state.options;
   const slotEn = sanitizeNoEmDash(state.meeting_slot_en || "our upcoming chat");
   const slotBm = sanitizeNoEmDash(state.meeting_slot_bm || "sesi kita nanti");
+  const contactEn = formatAdvisorContact(state, "en");
+  const contactBm = formatAdvisorContact(state, "bm");
+  const promo = detectPromotion(state);
+  const recIdx = options.findIndex((o) => o.recommended);
+  const focusIdx = recIdx >= 0 ? recIdx : 0;
+  const focusOpt = options[focusIdx];
+  const focusLabelEn = focusOpt ? sanitizeNoEmDash(focusOpt.label || "Option A") : "Option A";
+  const focusLabelBm = focusLabelEn.replace(/^Option\b/i, "Pilihan");
+  const focusMo = focusOpt ? fmtRm(focusOpt.monthly_myr) : "-";
+  const focusCover = focusOpt ? coverageText(state, focusIdx) : "-";
+  const highlightsEn = extractStoryHighlights(state, "en");
+  const highlightsBm = extractStoryHighlights(state, "bm");
 
   const linesEn = options.map((opt, idx) => {
     const tag = opt.recommended ? " (" + translate("en")("pick") + ")" : "";
@@ -1021,30 +1312,132 @@ export function buildWhatsAppPitches(state: ProposalState) {
   });
 
   const gapCallout = detectGapPitch(state, options);
-  const promoEn = state.campaign_banner ? `\n\nPromo note: ${sanitizeNoEmDash(state.campaign_banner)}` : "";
+  const promoEn = state.campaign_banner
+    ? `\n\nPromo note: ${sanitizeNoEmDash(state.campaign_banner)}`
+    : promo
+      ? `\n\nPromo note: ${promo}`
+      : "";
   const promoBm = state.campaign_banner_bm
     ? `\n\nInfo kempen: ${sanitizeNoEmDash(state.campaign_banner_bm)}`
     : state.campaign_banner
       ? `\n\nInfo kempen: ${sanitizeNoEmDash(state.campaign_banner)}`
-      : "";
+      : promo
+        ? `\n\nInfo kempen: ${promo}`
+        : "";
 
-  const en = sanitizeNoEmDash(
-    `Hey ${clientName}! Just put your ${planName} options into a clean 1-page comparison so it's super easy to scan:\n\n` +
-      linesEn.join("\n") +
-      gapCallout.en +
-      promoEn +
-      `\n\nSending the 1-page summary right after this. Have a quick glance before ${slotEn} and let me know which monthly range feels most comfortable! (Subject to underwriting & official PDS.)`,
-  );
+  let en = "";
+  let bm = "";
 
-  const bm = sanitizeNoEmDash(
-    `Hai ${clientName}! Saya dah susunkan pilihan ${planName} anda dalam 1 muka surat ringkas supaya senang nak banding terus:\n\n` +
-      linesBm.join("\n") +
-      gapCallout.bm +
-      promoBm +
-      `\n\nSaya hantar ringkasan 1 muka surat lepas ni ya. Tengok santai-santai sebelum ${slotBm}, nanti beritahu anggaran bulanan mana yang paling selesa! (Tertakluk kepada pengunderaitan & PDS rasmi.)`,
-  );
+  if (templateId === "cold_blast") {
+    const greetEn = rawName ? `Hi ${rawName},` : "Hi there,";
+    const greetBm = rawName ? `Hai ${rawName},` : "Salam sejahtera,";
+    en = sanitizeNoEmDash(
+      `${greetEn} quick question: if medical costs or an unexpected health break happened this year, would your savings stay untouched?\n\n` +
+        `Sharing a quick snapshot of ${planName} (from ${focusMo}/mo):\n` +
+        highlightsEn.map((h) => `- ${h.kicker}: ${h.value}`).join("\n") +
+        promoEn +
+        `\n\nReply "INFO" if you'd like a 1-page breakdown tailored to your age & budget.\n${contactEn} (Subject to underwriting & official PDS.)`,
+    );
+    bm = sanitizeNoEmDash(
+      `${greetBm} soalan ringkas: jika bil hospital atau risiko kesihatan berlaku tahun ini, adakah simpanan anda kekal selamat?\n\n` +
+        `Ringkasan pantas pelan ${planName} (bermula ${focusMo}/bln):\n` +
+        highlightsBm.map((h) => `- ${h.kicker}: ${h.value}`).join("\n") +
+        promoBm +
+        `\n\nBalas "INFO" jika anda mahu ringkasan 1 muka surat ikut umur & bajet anda.\n${contactBm} (Tertakluk kepada pengunderaitan & PDS rasmi.)`,
+    );
+  } else if (templateId === "hot_closer") {
+    en = sanitizeNoEmDash(
+      `Hey ${clientName}, following up on your ${planName} plan!\n\n` +
+        `Based on what you shared, ${focusLabelEn} (${focusMo}/mo · ${focusCover} ${terms.coverLabel}) gives the strongest balance of protection without stretching your monthly budget.` +
+        gapCallout.en +
+        promoEn +
+        `\n\nIf you're happy with ${focusLabelEn}, we can lock in your illustration during ${slotEn} (takes about 10 minutes). Shall we proceed?\n${contactEn} (Subject to underwriting & official PDS.)`,
+    );
+    bm = sanitizeNoEmDash(
+      `Hai ${clientNameBm}, susulan untuk pelan ${planName} anda!\n\n` +
+        `Ikut keperluan yang kita bincang, ${focusLabelBm} (${focusMo}/bln · Perlindungan ${focusCover}) paling seimbang dan selesa untuk bajet bulanan anda.` +
+        gapCallout.bm +
+        promoBm +
+        `\n\nJika anda selesa dengan ${focusLabelBm}, kita boleh sahkan permohonan semasa ${slotBm} (ambil masa lebih kurang 10 minit). Boleh kita teruskan?\n${contactBm} (Tertakluk kepada pengunderaitan & PDS rasmi.)`,
+    );
+  } else if (templateId === "warm_reconnect") {
+    en = sanitizeNoEmDash(
+      `Hey ${clientName}! Hope work and family have been going well.\n\n` +
+        `Just doing a quick check-in since benefits and medical limits have updated recently. I refreshed a 1-page ${planName} review (${focusMo}/mo · ${focusCover} ${terms.coverLabel}) so you can see where your protection stands today.` +
+        promoEn +
+        `\n\nNo rush at all - let me know if you'd like to spend 5 minutes reviewing it during ${slotEn}.\n${contactEn} (Subject to underwriting & official PDS.)`,
+    );
+    bm = sanitizeNoEmDash(
+      `Hai ${clientNameBm}! Harap semuanya berjalan lancar bersama keluarga dan kerja.\n\n` +
+        `Saya singgah bertanya khabar sebab had perubatan dan manfaat pelan ada beberapa kemas kini baharu. Saya dah sediakan semakan ringkas ${planName} (${focusMo}/bln · Perlindungan ${focusCover}) untuk rujukan anda.` +
+        promoBm +
+        `\n\nTiada paksaan - beritahu saya bila senang untuk semak 5 minit semasa ${slotBm}.\n${contactBm} (Tertakluk kepada pengunderaitan & PDS rasmi.)`,
+    );
+  } else if (templateId === "mini_table") {
+    const keyRows = getResolvedMatrixRows(state, options)
+      .filter((r) => !/^Plan Overview$/i.test(r.section))
+      .slice(0, 4);
+    const blocksEn = options.map((opt, idx) => {
+      const star = opt.recommended ? " [RECOMMENDED]" : "";
+      const details = keyRows
+        .map((r) => {
+          const v = String((r.values && r.values[idx]) || "").trim().split("\n")[0];
+          return v && v !== "-" ? `  * ${sanitizeNoEmDash(r.label)}: ${sanitizeNoEmDash(v)}` : "";
+        })
+        .filter(Boolean)
+        .join("\n");
+      return `*${sanitizeNoEmDash(opt.label || `Option ${idx + 1}`)}${star}*\n  * ${terms.costEn}: ${fmtRm(opt.monthly_myr)}/mo (${fmtRm(opt.annual_myr)}/yr)\n  * ${terms.coverLabel}: ${coverageText(state, idx)}${details ? "\n" + details : ""}`;
+    });
+    const blocksBm = options.map((opt, idx) => {
+      const lbl = sanitizeNoEmDash(opt.label || `Pilihan ${idx + 1}`).replace(/^Option\b/i, "Pilihan");
+      const star = opt.recommended ? " [CADANGAN]" : "";
+      const details = keyRows
+        .map((r) => {
+          const v = String((r.values && r.values[idx]) || "").trim().split("\n")[0];
+          return v && v !== "-"
+            ? `  * ${sanitizeNoEmDash(translateRowLabel(r.label, "bm"))}: ${sanitizeNoEmDash(translateCommonPhrase(v, "bm"))}`
+            : "";
+        })
+        .filter(Boolean)
+        .join("\n");
+      return `*${lbl}${star}*\n  * ${terms.costBm}: ${fmtRm(opt.monthly_myr)}/bln (${fmtRm(opt.annual_myr)}/thn)\n  * Perlindungan: ${coverageText(state, idx)}${details ? "\n" + details : ""}`;
+    });
+
+    en = sanitizeNoEmDash(
+      `*${planName.toUpperCase()} - QUICK COMPARISON*\n` +
+        (rawName ? `Prepared for: ${rawName}\n\n` : "\n") +
+        blocksEn.join("\n\n") +
+        promoEn +
+        `\n\n${contactEn} · Subject to underwriting & official PDS.`,
+    );
+    bm = sanitizeNoEmDash(
+      `*${planName.toUpperCase()} - PERBANDINGAN RINGKAS*\n` +
+        (rawName ? `Untuk: ${rawName}\n\n` : "\n") +
+        blocksBm.join("\n\n") +
+        promoBm +
+        `\n\n${contactBm} · Tertakluk kepada pengunderaitan & PDS rasmi.`,
+    );
+  } else {
+    // Default: Warm Proposal Follow-Up
+    en = sanitizeNoEmDash(
+      `Hey ${clientName}! Just put your ${planName} options into a clean 1-page comparison so it's super easy to scan:\n\n` +
+        linesEn.join("\n") +
+        gapCallout.en +
+        promoEn +
+        `\n\nSending the 1-page summary right after this. Have a quick glance before ${slotEn} and let me know which monthly range feels most comfortable! (Subject to underwriting & official PDS.)`,
+    );
+
+    bm = sanitizeNoEmDash(
+      `Hai ${clientNameBm}! Saya dah susunkan pilihan ${planName} anda dalam 1 muka surat ringkas supaya senang nak banding terus:\n\n` +
+        linesBm.join("\n") +
+        gapCallout.bm +
+        promoBm +
+        `\n\nSaya hantar ringkasan 1 muka surat lepas ni ya. Tengok santai-santai sebelum ${slotBm}, nanti beritahu anggaran bulanan mana yang paling selesa! (Tertakluk kepada pengunderaitan & PDS rasmi.)`,
+    );
+  }
 
   return {
+    templateId,
     en,
     bm,
     complianceEn: checkCompliance(en, terms.line),

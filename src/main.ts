@@ -30,9 +30,11 @@ import {
   preparePrintRoot,
   visiblePlan,
   setPlanTitle,
+  type WhatsAppTemplateId,
 } from "./proposal-renderer";
 import {
   GUEST_PROFILE_ID,
+  clearDraft,
   deleteProfile,
   deleteQuoteFromLibrary,
   ensureProfilesMigrated,
@@ -40,13 +42,14 @@ import {
   isSharedPcMode,
   listProfiles,
   listSavedQuotes,
-  loadActiveState,
-  saveActiveState,
+  loadDraft,
+  saveDraft,
   saveProfile,
   saveQuoteToLibrary,
   setActiveProfileId,
   setSharedPcMode,
   type AgentProfile,
+  type DraftEntry,
 } from "./storage";
 import { initHelpDialog, initQuickEdit, initSplitter } from "./workspace-ui";
 import type { DocLang, Orientation, ParsedQuotation, PlanThemeId, ProductLine, ProposalState } from "./types";
@@ -74,6 +77,9 @@ let autoSaveTimer: number | null = null;
 let activeProfileId: string = getActiveProfileId();
 let profilesCache: AgentProfile[] = [];
 let adviceEditLang: DocLang = "en";
+let activePitchTemplate: WhatsAppTemplateId = "followup";
+let pendingDraft: DraftEntry | null = null;
+let draftAutoSaveArmed = false;
 
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -86,10 +92,32 @@ function escAttr(v: unknown): string {
 }
 const escHtml = escAttr;
 
+function formatDraftTime(ts: number): string {
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function showDraftBanner(draft: DraftEntry): void {
+  pendingDraft = draft;
+  const banner = el("draft-recovery-banner");
+  const text = el("draft-banner-text");
+  if (!banner || !text) return;
+  text.textContent = `Unsaved draft from ${formatDraftTime(draft.savedAt)} · ${draft.clientLabel} / ${draft.planLabel}`;
+  banner.classList.remove("hidden");
+}
+
+function hideDraftBanner(): void {
+  pendingDraft = null;
+  el("draft-recovery-banner")?.classList.add("hidden");
+}
+
 function scheduleAutoSave(): void {
+  if (!draftAutoSaveArmed) return;
   if (autoSaveTimer !== null) window.clearTimeout(autoSaveTimer);
   autoSaveTimer = window.setTimeout(() => {
-    saveActiveState(state, activeProfileId)
+    saveDraft(state, activeProfileId)
       .then((saved) => {
         if (!saved) {
           el("decode-status").textContent =
@@ -97,7 +125,7 @@ function scheduleAutoSave(): void {
         }
       })
       .catch(() => {});
-  }, 400);
+  }, 800);
 }
 
 function setTheme(mode: string): void {
@@ -340,7 +368,7 @@ function renderPreview(): void {
   el<HTMLTextAreaElement>("nb-prompt-textarea").value = buildNanoBananaPrompt(state);
   renderPoster(el("poster-preview"), state);
 
-  const pitches = buildWhatsAppPitches(state);
+  const pitches = buildWhatsAppPitches(state, activePitchTemplate);
   el("pitch-en-pre").textContent = pitches.en;
   el("pitch-bm-pre").textContent = pitches.bm;
 
@@ -432,6 +460,8 @@ async function handleFiles(fileList: FileList | null) {
     appendButton.disabled = false;
     state = result.proposal;
     sortQuotations(result.quotes).forEach((q, i) => sources.set(state.options[i], q));
+    hideDraftBanner();
+    void clearDraft(activeProfileId);
   } catch (error) {
     if (version === importVersion) {
       setDecodeProgress(
@@ -1306,6 +1336,40 @@ async function shareTextOrCopy(text: string, btn: HTMLElement): Promise<void> {
   await copyTextSafe(text, btn, "Share");
 }
 
+el("btn-restore-draft").addEventListener("click", () => {
+  if (!pendingDraft) return;
+  const checked = safeParse(proposalSchema, pendingDraft.state);
+  if (checked.success) {
+    clearSources();
+    state = checked.output;
+    hideDraftBanner();
+    syncInputsFromState();
+    el("decode-status").textContent = "Restored unsaved draft.";
+  } else {
+    hideDraftBanner();
+    void clearDraft(activeProfileId);
+  }
+});
+
+el("btn-dismiss-draft").addEventListener("click", () => {
+  hideDraftBanner();
+  void clearDraft(activeProfileId);
+});
+
+document.querySelectorAll<HTMLButtonElement>("[data-pitch-tpl]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    activePitchTemplate = (btn.dataset.pitchTpl as WhatsAppTemplateId) || "followup";
+    document.querySelectorAll<HTMLButtonElement>("[data-pitch-tpl]").forEach((b) => {
+      const isActive = b === btn;
+      b.classList.toggle("active", isActive);
+      b.setAttribute("aria-selected", isActive ? "true" : "false");
+    });
+    const pitches = buildWhatsAppPitches(state, activePitchTemplate);
+    el("pitch-en-pre").textContent = pitches.en;
+    el("pitch-bm-pre").textContent = pitches.bm;
+  });
+});
+
 el("btn-copy-nb-prompt").addEventListener("click", () => {
   copyTextSafe(el<HTMLTextAreaElement>("nb-prompt-textarea").value, el("btn-copy-nb-prompt"), "Copy Prompt");
 });
@@ -1375,26 +1439,28 @@ function syncBrandingToActiveProfile(): void {
 }
 
 async function switchProfile(profileId: string): Promise<void> {
-  if (activeProfileId !== GUEST_PROFILE_ID) {
-    await saveActiveState(state, activeProfileId);
+  if (activeProfileId !== GUEST_PROFILE_ID && draftAutoSaveArmed) {
+    await saveDraft(state, activeProfileId);
   }
   activeProfileId = profileId;
   if (profileId !== GUEST_PROFILE_ID) {
     setActiveProfileId(profileId);
   }
   clearSources();
+  hideDraftBanner();
   const prof = getActiveProfile();
-  if (profileId === GUEST_PROFILE_ID || isSharedPcMode()) {
-    state = buildBlankState();
-    applyProfileBrandingToState(prof);
-  } else {
-    const saved = await loadActiveState(profileId);
-    const checked = safeParse(proposalSchema, saved);
-    state = checked.success ? checked.output : structuredClone(SAMPLE_STATE);
-    applyProfileBrandingToState(prof);
+  state = buildBlankState();
+  applyProfileBrandingToState(prof);
+  if (profileId !== GUEST_PROFILE_ID && !isSharedPcMode()) {
+    const draft = await loadDraft(profileId);
+    if (draft && safeParse(proposalSchema, draft.state).success) {
+      showDraftBanner(draft);
+    }
   }
   updateProfileButton();
+  draftAutoSaveArmed = false;
   syncInputsFromState();
+  draftAutoSaveArmed = true;
   el("decode-status").textContent =
     profileId === GUEST_PROFILE_ID
       ? "Started blank Guest session (nothing will be auto-saved)."
@@ -1593,9 +1659,9 @@ el("more-version-label").addEventListener("click", openChangelogModal);
 el("btn-close-changelog").addEventListener("click", () => changelogDialog.close());
 el("btn-close-changelog-x").addEventListener("click", () => changelogDialog.close());
 
-// Init (with IndexedDB per-profile auto-restore & Shared PC guard)
+// Init (clean refresh + non-intrusive IndexedDB draft recovery)
 async function boot(): Promise<void> {
-  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.1.3";
+  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.1.4";
   const footerVer = el("editor-version-footer");
   if (footerVer) footerVer.textContent = `JPOS Studio · v${appVer} · Offline & PDPA-Safe`;
   const moreVer = el("more-version-label");
@@ -1614,20 +1680,18 @@ async function boot(): Promise<void> {
   const activeProf = getActiveProfile();
   updateProfileButton();
 
+  // Always start clean on refresh; never auto-hydrate the previous quote into the workspace.
   if (params.get("sample") === "1") {
     state = structuredClone(SAMPLE_STATE);
     applyProfileBrandingToState(activeProf);
-  } else if (isSharedPcMode()) {
+  } else {
     state = buildBlankState();
     applyProfileBrandingToState(activeProf);
-  } else {
-    const saved = await loadActiveState(activeProfileId);
-    const checked = safeParse(proposalSchema, saved);
-    if (checked.success) {
-      state = checked.output;
-    } else {
-      state = structuredClone(SAMPLE_STATE);
-      applyProfileBrandingToState(activeProf);
+    if (!isSharedPcMode()) {
+      const existingDraft = await loadDraft(activeProfileId);
+      if (existingDraft && safeParse(proposalSchema, existingDraft.state).success) {
+        showDraftBanner(existingDraft);
+      }
     }
   }
 
@@ -1666,7 +1730,9 @@ async function boot(): Promise<void> {
   initSplitter(() => {
     if (activeTab === "sheet") scaleSheetToViewport();
   });
+  draftAutoSaveArmed = false;
   syncInputsFromState();
+  draftAutoSaveArmed = true;
   initQuickEdit(
     () => state,
     () => syncInputsFromState(),

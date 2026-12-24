@@ -21,6 +21,13 @@ export interface AgentProfile {
   custom_il_logo: string;
 }
 
+export interface DraftEntry {
+  savedAt: number;
+  clientLabel: string;
+  planLabel: string;
+  state: ProposalState;
+}
+
 export const GUEST_PROFILE_ID = "__guest__";
 const DEFAULT_PROFILE_ID = "default";
 const LEGACY_ACTIVE_KEY = "jpos_active_state_v4";
@@ -31,6 +38,7 @@ const SHARED_PC_KEY = "jpos_shared_pc_mode_v1";
 const MIGRATED_KEY = "jpos_profiles_migrated_v1";
 
 const activeKeyFor = (profileId: string) => `jpos_active_state_v5_${profileId}`;
+const draftKeyFor = (profileId: string) => `draft:${profileId}`;
 const libraryKeyFor = (profileId: string) => `jpos_saved_quotes_v5_${profileId}`;
 
 async function idbGet<T>(key: string): Promise<T | null> {
@@ -200,6 +208,7 @@ export async function deleteProfile(profileId: string): Promise<AgentProfile[]> 
   if (next.length === 0) return list;
   await idbSet(PROFILES_KEY, next);
   await idbDel(activeKeyFor(profileId));
+  await idbDel(draftKeyFor(profileId));
   await idbDel(libraryKeyFor(profileId));
   if (getActiveProfileId() === profileId) {
     setActiveProfileId(next[0].id);
@@ -216,6 +225,43 @@ export async function loadActiveState(profileId = getActiveProfileId()): Promise
   if (profileId === GUEST_PROFILE_ID || isSharedPcMode()) return null;
   const val = await idbGet<ProposalState>(activeKeyFor(profileId));
   return val && typeof val === "object" ? val : null;
+}
+
+export function hasMeaningfulDraftContent(state: ProposalState): boolean {
+  if (!state) return false;
+  if ((state.client_name || "").trim() || (state.plan_name || "").trim()) return true;
+  if ((state.advisor_note || "").trim() || (state.advisor_note_bm || "").trim()) return true;
+  if (Array.isArray(state.matrix_rows) && state.matrix_rows.length > 0) return true;
+  if (
+    Array.isArray(state.options) &&
+    state.options.some((o) => o.monthly_myr !== "" || o.annual_myr !== "" || o.sum_covered_myr !== "")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export async function saveDraft(state: ProposalState, profileId = getActiveProfileId()): Promise<boolean> {
+  if (profileId === GUEST_PROFILE_ID || isSharedPcMode()) return true;
+  if (!hasMeaningfulDraftContent(state)) return true;
+  const entry: DraftEntry = {
+    savedAt: Date.now(),
+    clientLabel: (state.client_name || "").trim() || "Untitled Client",
+    planLabel: (state.plan_name || "").trim() || "Draft Proposal",
+    state: structuredClone(state),
+  };
+  return idbSet(draftKeyFor(profileId), entry);
+}
+
+export async function loadDraft(profileId = getActiveProfileId()): Promise<DraftEntry | null> {
+  if (profileId === GUEST_PROFILE_ID || isSharedPcMode()) return null;
+  const val = await idbGet<DraftEntry>(draftKeyFor(profileId));
+  if (!val || typeof val !== "object" || !val.state || typeof val.savedAt !== "number") return null;
+  return val;
+}
+
+export async function clearDraft(profileId = getActiveProfileId()): Promise<void> {
+  await idbDel(draftKeyFor(profileId));
 }
 
 export async function listSavedQuotes(profileId = getActiveProfileId()): Promise<SavedQuoteEntry[]> {

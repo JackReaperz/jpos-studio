@@ -1,5 +1,22 @@
 # JPOS Studio - Patch Notes
 
+## Patch v4.1.4 (2026-12-24) - "Word Grid Lock, Draft Recovery & Storytelling"
+
+### New & Improved
+- **Clean Refresh with Non-Intrusive Draft Recovery**: Refreshing the page now opens a clean workspace instead of auto-loading your previous client table, while silently saving drafts in IndexedDB and offering a dismissible `Restore Draft` / `Dismiss` banner at the top of Step 1.
+- **Hero Story Card WhatsApp PNG Poster**: Redesigned the offline PNG poster into a clean editorial story card with a Plan + Life-Application headline, optional promo ribbon, 3 Life-Impact Highlight Cards, and a horizontal price-chip strip that handles 1 to 5 options cleanly in both Portrait and Landscape.
+- **Dynamic Life-Application Nano Banana Brief**: The 1-click image prompt now detects Plan Archetype (Medical Shield, Wealth & Legacy, Income & CI, Child Milestone, or Universal Life), active Concept Frame, and promo keywords to write an editorial visual brief instead of duplicating the comparison table.
+- **5 WhatsApp Pitch Templates (EN & BM)**: Switch between **Warm Follow-Up**, **Cold Blast**, **Hot Closer**, **Warm Reconnect**, and **Mini-Table** right inside the WhatsApp Pitches tab, all populated with live RM figures, detected promos, and your advisor contact.
+
+### Bug Fixes
+- **Fixed Word (`.docx`) Table Columns Collapsing to 1-Character Slivers**: All exported Word tables now lock balanced widths across 1 to 5 options in both Portrait and Landscape A4.
+  - *Dev Note*: `docx/html` omitted `<w:tblLayout w:type="fixed"/>` and balanced `<w:tblGrid>` / `<w:tcW>` widths, causing Microsoft Word to auto-shrink Option A and Option C; Word exports now build native OOXML fixed-layout tables directly.
+
+### Coming Next
+- **v4.2 Universal Parser & Keyword Detection**: Automatic detection for new and unlisted Great Eastern plans, plus smart warning strips (such as Accelerated CI and Juvenile Lien).
+
+---
+
 ## Patch v4.1.3 (2026-12-24) - "Word Polish, Patch Notes & Faster Workflow"
 
 ### New & Improved
