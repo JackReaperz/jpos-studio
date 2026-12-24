@@ -1,5 +1,21 @@
 # JPOS Studio - Patch Notes
 
+## Patch v4.2.0 (2026-12-24) - "Universal MPOS Parser, Product Catalog & Trap Detection"
+
+### New & Improved
+- **Universal MPOS Parser with Zero-Drop Rider Pass-Through**: New or unlisted riders are never silently dropped. Any unrecognized rider code flows straight into the comparison matrix with its raw name, term, sum covered, and contribution, flagged with a subtle `Unmapped` pill in Step 4 so you can review or rename it on the spot (never shown on exported PDF, Word, or PNG).
+- **Declarative Product Catalog (`product-catalog.json`) + Fuzzy Rider Matching**: Powered by Valibot schema validation and local `Fuse.js` fuzzy matching to recognize messy rider code variants (like `J89 T LCI`, `T-LCI`, or `Early Lifetime CI`) offline across Great Eastern Takaful and Conventional plans.
+- **Automatic Keyword & Trap Detection**: Single-pass scanner inspects every page of your uploaded MPOS PDFs for **Accelerated CI**, **Early CI Cap**, **Juvenile Lien**, **Deductible / Co-Takaful**, and **Promo / Campaign** clauses, auto-populating bilingual Step 5 warning notes, an `"Auto-Detected from PDF"` chip summary, and feeding detected promo/product signals into the Poster and Nano Banana brief.
+- **PDPA-Safe `?debug=1` Layout Inspector**: Appending `?debug=1` to the URL unlocks a local `Debug: Export Redacted Layout JSON` button in Step 1 that exports table header coordinates, rider match confidence scores, and triggered rule IDs with strict PII scrubbing (client names, NRIC, DOB, phones, emails, policy numbers, and addresses stripped).
+
+### Technical / Dev Notes
+- Built a 3-layer offline parsing architecture: Layer 1 dynamic Benefit Table extraction + zero-drop pass-through, Layer 2 Valibot-validated `product-catalog.json` with `Fuse.js`, and Layer 3 zero-dependency Aho-Corasick single-pass keyword automaton.
+
+### Coming Next
+- **v5.0 Free/Plus Modes & Dedicated Wealth Storyboard**: Purpose-built cashflow storyboard layout for `i-Great Majestik` and savings plans, plus streamlined advisor tiers.
+
+---
+
 ## Patch v4.1.5 (2026-12-24) - "Word Match, Larger Poster & 2-Date WhatsApp Close"
 
 ### New & Improved

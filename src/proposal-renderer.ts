@@ -1130,6 +1130,11 @@ export function detectPromotion(state: ProposalState): string {
       return sanitizeNoEmDash(text);
     }
   }
+  const detectedPromo = (state.detected_rules || []).find((r) => r.severity === "promo");
+  if (detectedPromo) {
+    const isBm = state.doc_lang === "bm";
+    return sanitizeNoEmDash(isBm ? detectedPromo.title_bm : detectedPromo.title_en);
+  }
   return "";
 }
 
@@ -1351,6 +1356,11 @@ export function buildNanoBananaPrompt(rawState: ProposalState): string {
   const promoBlock = promo
     ? `\nPromotional Badge Callout (high-contrast amber/gold ribbon): "${promo}"`
     : "";
+  const detectedTags = (state.detected_rules || [])
+    .filter((r) => r.severity !== "promo")
+    .map((r) => sanitizeNoEmDash(lang === "bm" ? r.title_bm : r.title_en));
+  const catalogTagLine =
+    detectedTags.length > 0 ? `\nDetected Product Notes to Respect: ${detectedTags.join(" · ")}` : "";
 
   const headline = `${sanitizeNoEmDash(state.plan_name || "Personal Protection")} - ${lang === "bm" ? archetypeInfo.headlineBm : archetypeInfo.headlineEn}`;
   const contactLine = formatAdvisorContact(state, lang);
@@ -1364,6 +1374,7 @@ export function buildNanoBananaPrompt(rawState: ProposalState): string {
       `Bold Headline: "${headline}"\n` +
       `Client Context Pill: "${sanitizeNoEmDash(state.client_name || "Valued Client")}${state.age ? ` · Age ${state.age}` : ""} · ${formatSmokerDisplay(state.smoker, lang === "bm")}"` +
       promoBlock +
+      catalogTagLine +
       `\n3 Benefit-in-Action Callouts:\n` +
       highlights.map((h, i) => `${i + 1}. ${h.kicker}: ${h.value} - ${h.meaning}`).join("\n") +
       `\nContribution Spotlight: ${priceSpotlight}\n` +

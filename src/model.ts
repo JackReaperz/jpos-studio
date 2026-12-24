@@ -10,6 +10,19 @@ const rider = v.object({
   monthly_myr: cost,
   annual_myr: cost,
   coverage_term_years: v.nullish(v.number()),
+  catalogId: v.optional(text),
+  unmapped: v.optional(v.boolean()),
+});
+const detectedRule = v.object({
+  ruleId: text,
+  severity: v.picklist(["warning", "info", "promo"]),
+  title_en: text,
+  title_bm: text,
+  body_en: text,
+  body_bm: text,
+  matchedKeyword: text,
+  snippet: text,
+  page: v.number(),
 });
 const maturity = v.object({
   surrender: v.optional(
@@ -62,7 +75,14 @@ const option = v.object({
     ),
   ),
 });
-const row = v.object({ section: text, label: text, values: v.array(text), merge_same: v.optional(v.boolean()) });
+const row = v.object({
+  section: text,
+  label: text,
+  values: v.array(text),
+  merge_same: v.optional(v.boolean()),
+  catalogId: v.optional(text),
+  unmapped: v.optional(v.boolean()),
+});
 const logo = v.optional(v.pipe(text, v.regex(/^(?:data:image\/[\w.+-]+;base64,[\w+/=]+)?$/)));
 export const proposalSchema = v.pipe(
   v.object({
@@ -79,6 +99,7 @@ export const proposalSchema = v.pipe(
     is_multi_plan: v.optional(v.boolean()),
     comparison_title: v.optional(text),
     parse_warnings: v.optional(v.array(text)),
+    detected_rules: v.optional(v.array(detectedRule)),
     plan_type_label: v.optional(text),
     payment_term: text,
     coverage_term: text,

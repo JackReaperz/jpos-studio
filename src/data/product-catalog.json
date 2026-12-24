@@ -1,0 +1,276 @@
+{
+  "version": "4.2.0",
+  "riders": [
+    {
+      "id": "basic_death_tpd",
+      "codes": ["BASIC PLAN", "DEATH/TPD", "HIBAH"],
+      "aliases": [
+        "Death or Total Permanent Disability",
+        "Death / TPD Benefit",
+        "Basic Sum Covered",
+        "Basic Sum Assured",
+        "i-Great Evo Basic",
+        "i-Great Mega Plus Basic",
+        "i-Great Nova Basic",
+        "i-Great Chinta Basic",
+        "i-Great Majestik Basic"
+      ],
+      "bucket": "death_tpd",
+      "label_en": "Death / Total Permanent Disability",
+      "label_bm": "Kematian / Hilang Upaya Kekal Menyeluruh"
+    },
+    {
+      "id": "medical_signature",
+      "codes": ["T MESI250", "T MESI", "MESI250", "MESI"],
+      "aliases": [
+        "i-Medi Signature",
+        "Medi Signature",
+        "i-Medi Signature 250"
+      ],
+      "bucket": "medical",
+      "label_en": "Room & Board (i-Medi Signature)",
+      "label_bm": "Bilik & Penginapan (i-Medi Signature)",
+      "flags": ["deductible"]
+    },
+    {
+      "id": "medical_evolusi",
+      "codes": ["T MEEV150", "T MEEV200", "T MEEV", "MEEV150", "MEEV200", "T MEVO", "MEVO"],
+      "aliases": [
+        "i-Medi Evolusi",
+        "Medi Evolusi",
+        "i-Medi Evo",
+        "Medical Card Evolusi"
+      ],
+      "bucket": "medical",
+      "label_en": "Room & Board (i-Medi Evolusi)",
+      "label_bm": "Bilik & Penginapan (i-Medi Evolusi)",
+      "flags": ["deductible"]
+    },
+    {
+      "id": "medical_shield",
+      "codes": ["T MEV150", "T MEV200", "T MEV", "MEV", "MEDISAFE", "MEDISHIELD"],
+      "aliases": [
+        "i-Medi Shield",
+        "Medi Shield",
+        "Great Medisafe",
+        "SmartMedic",
+        "Medical Card"
+      ],
+      "bucket": "medical",
+      "label_en": "Room & Board (Medical Card)",
+      "label_bm": "Bilik & Penginapan (Kad Perubatan)",
+      "flags": ["deductible"]
+    },
+    {
+      "id": "early_lci",
+      "codes": ["T ELCI", "J89 T ELCI", "ELCI", "EARLY LCI"],
+      "aliases": [
+        "Early Lifetime CI",
+        "Early Lifetime Critical Illness",
+        "Early Critical Illness (Multi-Claim)",
+        "Early Stage Critical Illness",
+        "i-Early Critical Illness"
+      ],
+      "bucket": "early_ci",
+      "label_en": "Early Critical Illness (Multi-Claim)",
+      "label_bm": "Penyakit Kritikal Awal (Tuntutan Berganda)",
+      "flags": ["early_ci_cap"],
+      "note_en": "Severity 25% up to RM50,000 | Severity 50% up to RM100,000",
+      "note_bm": "Tahap 25% sehingga RM50,000 | Tahap 50% sehingga RM100,000"
+    },
+    {
+      "id": "ci_accelerating",
+      "codes": ["J89", "J89 T LCI", "T LCI", "LCI", "CI50"],
+      "aliases": [
+        "Lifetime Critical Illness",
+        "Critical Illness (50 Illnesses)",
+        "Critical Illness Coverage (50 Illnesses)",
+        "Accelerating Critical Illness",
+        "i-Critical Illness Benefit"
+      ],
+      "bucket": "ci",
+      "label_en": "Critical Illness Coverage (50 Illnesses)",
+      "label_bm": "Perlindungan Penyakit Kritikal (50 Penyakit)",
+      "flags": ["accelerating"],
+      "note_en": "Claims under an accelerating CI rider reduce the Basic Death/TPD Sum Covered.",
+      "note_bm": "Tuntutan di bawah rider CI dipercepat akan mengurangkan Jumlah Perlindungan Asas Kematian/HUPK."
+    },
+    {
+      "id": "ci_non_accelerating",
+      "codes": ["T ALCI", "ALCI", "J89 T ALCI"],
+      "aliases": [
+        "Additional Lifetime Critical Illness",
+        "Critical Illness (50 Illnesses, Non-Accelerating)",
+        "Additional Critical Illness"
+      ],
+      "bucket": "ci",
+      "label_en": "Critical Illness (50 Illnesses, Non-Accelerating)",
+      "label_bm": "Penyakit Kritikal (50 Penyakit, Tidak Mengurangkan Asas)"
+    },
+    {
+      "id": "waiver_ci_tpd",
+      "codes": ["T PCI", "T PP", "IL PDD", "TPCI", "TPP", "PDD"],
+      "aliases": [
+        "Waiver of Contribution",
+        "Waiver of Contribution (CI / TPD)",
+        "Waiver of Premium",
+        "i-Provider",
+        "i-Provider Plus",
+        "Provider Critical Illness",
+        "Contributor Benefit",
+        "Payor Benefit"
+      ],
+      "bucket": "waiver",
+      "label_en": "Waiver of Contribution (CI / TPD)",
+      "label_bm": "Pengecualian Sumbangan (CI / TPD)"
+    },
+    {
+      "id": "hospital_cash",
+      "codes": ["T HB", "THB", "HB"],
+      "aliases": [
+        "Hospitalisation Benefit",
+        "Hospitalization Benefit",
+        "Hospital Cash Allowance",
+        "Daily Hospital Income"
+      ],
+      "bucket": "hospital_cash",
+      "label_en": "Hospital Cash Allowance",
+      "label_bm": "Elaun Tunai Hospital"
+    },
+    {
+      "id": "accident_pa",
+      "codes": ["T CABX", "T CAB", "CABX", "CAB", "PA"],
+      "aliases": [
+        "Comprehensive Accident Benefit",
+        "Accident Protection (PA)",
+        "Accidental Death Benefit",
+        "Accidental Death & Dismemberment"
+      ],
+      "bucket": "accident",
+      "label_en": "Accident Protection (PA)",
+      "label_bm": "Perlindungan Kemalangan (PA)"
+    },
+    {
+      "id": "child_junior_medical",
+      "codes": ["T JMED", "JUNIOR", "CHILD PAYOR"],
+      "aliases": [
+        "Junior Medical Rider",
+        "Child Payor Benefit",
+        "Parent Payor Waiver",
+        "Juvenile Protection Rider"
+      ],
+      "bucket": "other",
+      "label_en": "Child / Junior Protection Rider",
+      "label_bm": "Rider Perlindungan Kanak-Kanak / Junior",
+      "flags": ["juvenile_lien", "child_term_cap"]
+    },
+    {
+      "id": "saver_investment",
+      "codes": ["T SAVER", "NOVA SAVER", "I-SAVER"],
+      "aliases": [
+        "Nova Saver (Investment Rider)",
+        "Saver Rider",
+        "Regular Top-Up",
+        "Investment Booster"
+      ],
+      "bucket": "cash_value",
+      "label_en": "Saver / Investment Rider",
+      "label_bm": "Rider Simpanan / Pelaburan"
+    },
+    {
+      "id": "khairat_compassionate",
+      "codes": ["KHAIRAT", "COMPASSIONATE"],
+      "aliases": [
+        "Khairat Kematian",
+        "Khairat Kematian / Compassionate",
+        "Compassionate Benefit (On Death)",
+        "Compassionate Death Benefit"
+      ],
+      "bucket": "other",
+      "label_en": "Khairat Kematian / Compassionate",
+      "label_bm": "Khairat Kematian / Manfaat Ehsan"
+    }
+  ],
+  "keyword_rules": [
+    {
+      "id": "accelerated_ci",
+      "keywords": [
+        "accelerating",
+        "accelerated",
+        "deducted from basic sum covered",
+        "reduce the basic sum covered",
+        "mengurangkan jumlah perlindungan asas",
+        "dipercepat"
+      ],
+      "severity": "warning",
+      "title_en": "Accelerated CI Notice",
+      "title_bm": "Nota Penyakit Kritikal Dipercepat",
+      "body_en": "Claims under an accelerating CI rider reduce the Basic Death/TPD Sum Covered.",
+      "body_bm": "Tuntutan di bawah rider CI dipercepat akan mengurangkan Jumlah Perlindungan Asas Kematian/HUPK."
+    },
+    {
+      "id": "early_ci_cap",
+      "keywords": [
+        "severity 25%",
+        "severity 50%",
+        "early stage",
+        "tahap awal",
+        "j89",
+        "t elci",
+        "early lifetime"
+      ],
+      "severity": "info",
+      "title_en": "Early CI Cap",
+      "title_bm": "Had Penyakit Kritikal Awal",
+      "body_en": "Severity 25% up to RM50,000 | Severity 50% up to RM100,000",
+      "body_bm": "Tahap 25% sehingga RM50,000 | Tahap 50% sehingga RM100,000"
+    },
+    {
+      "id": "juvenile_lien",
+      "keywords": [
+        "juvenile lien",
+        "lien juvana",
+        "age next birthday 4",
+        "below age 5",
+        "under age 5"
+      ],
+      "severity": "warning",
+      "title_en": "Juvenile Lien Notice",
+      "title_bm": "Nota Lien Juvana",
+      "body_en": "Juvenile lien applies for children below Age 5 (reduced payout percentage in early years per official PDS).",
+      "body_bm": "Lien juvana terpakai untuk kanak-kanak bawah Umur 5 tahun (peratusan bayaran berperingkat mengikut PDS rasmi)."
+    },
+    {
+      "id": "deductible_cotakaful",
+      "keywords": [
+        "deductible",
+        "deduktibel",
+        "co-takaful",
+        "ko-takaful",
+        "co-insurance"
+      ],
+      "severity": "info",
+      "title_en": "Deductible / Co-Takaful Notice",
+      "title_bm": "Nota Deduktibel / Ko-Takaful",
+      "body_en": "Deductible or co-takaful sharing applies before full medical reimbursement (refer to official PDS).",
+      "body_bm": "Deduktibel atau perkongsian ko-takaful terpakai sebelum bayaran penuh hospital (rujuk PDS rasmi)."
+    },
+    {
+      "id": "promo_campaign",
+      "keywords": [
+        "cashback",
+        "rebate",
+        "rebat",
+        "free month",
+        "percuma",
+        "waiver campaign",
+        "promosi"
+      ],
+      "severity": "promo",
+      "title_en": "Campaign / Promo Highlight",
+      "title_bm": "Info Kempen / Promosi",
+      "body_en": "Promotional campaign terms detected in illustration. Verify eligibility window with official campaign memo.",
+      "body_bm": "Terma kempen promosi dikesan dalam ilustrasi. Sahkan tempoh kelayakan dengan memo kempen rasmi."
+    }
+  ]
+}

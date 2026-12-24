@@ -144,6 +144,9 @@ const EXACT_ROW_LABELS_BM: Record<string, string> = {
 const EXACT_CUSTOM_LABELS_BM: Record<string, string> = {
   "early ci cap": "Had Penyakit Kritikal Awal",
   "accelerated ci notice": "Nota Penyakit Kritikal Dipercepat",
+  "juvenile lien notice": "Nota Lien Juvana",
+  "deductible / co-takaful notice": "Nota Deduktibel / Ko-Takaful",
+  "campaign / promo highlight": "Info Kempen / Promosi",
 };
 
 const EXACT_CUSTOM_VALUES_BM: Record<string, string> = {
@@ -151,6 +154,12 @@ const EXACT_CUSTOM_VALUES_BM: Record<string, string> = {
     "Tahap 25% sehingga RM50,000 | Tahap 50% sehingga RM100,000",
   "claims under an accelerating ci rider reduce the basic death/tpd sum covered.":
     "Tuntutan di bawah rider CI dipercepat akan mengurangkan Jumlah Perlindungan Asas Kematian/HUPK.",
+  "juvenile lien applies for children below age 5 (reduced payout percentage in early years per official pds).":
+    "Lien juvana terpakai untuk kanak-kanak bawah Umur 5 tahun (peratusan bayaran berperingkat mengikut PDS rasmi).",
+  "deductible or co-takaful sharing applies before full medical reimbursement (refer to official pds).":
+    "Deduktibel atau perkongsian ko-takaful terpakai sebelum bayaran penuh hospital (rujuk PDS rasmi).",
+  "promotional campaign terms detected in illustration. verify eligibility window with official campaign memo.":
+    "Terma kempen promosi dikesan dalam ilustrasi. Sahkan tempoh kelayakan dengan memo kempen rasmi.",
 };
 
 export function translateRowLabel(label: string, lang: DocLang): string {

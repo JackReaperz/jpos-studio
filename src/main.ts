@@ -54,6 +54,7 @@ import {
   type DraftEntry,
 } from "./storage";
 import { initHelpDialog, initQuickEdit, initSplitter } from "./workspace-ui";
+import { downloadRedactedDebugJson, isDebugMode } from "./debug-inspector";
 import type { DocLang, Orientation, ParsedQuotation, PlanThemeId, ProductLine, ProposalState } from "./types";
 
 declare global {
@@ -140,6 +141,33 @@ function setTheme(mode: string): void {
   localStorage.setItem("jay_studio_theme", mode);
 }
 
+function renderDetectedRulesBar(): void {
+  const bar = el("detected-rules-bar");
+  if (!bar) return;
+  const rules = state.detected_rules || [];
+  if (rules.length === 0) {
+    bar.classList.add("hidden");
+    bar.innerHTML = "";
+    return;
+  }
+  const isBm = state.doc_lang === "bm";
+  bar.classList.remove("hidden");
+  bar.innerHTML =
+    `<span class="detected-rules-lbl">${isBm ? "Dikesan Automatik daripada PDF:" : "Auto-Detected from PDF:"}</span>` +
+    rules
+      .map(
+        (r) =>
+          `<span class="detected-rule-chip is-${escAttr(r.severity)}" title="${escAttr(r.snippet)}">${escHtml(isBm ? r.title_bm : r.title_en)}</span>`,
+      )
+      .join("");
+}
+
+function updateDebugExportVisibility(): void {
+  const bar = el("debug-export-bar");
+  if (!bar) return;
+  bar.classList.toggle("hidden", !(isDebugMode() && loadedParsedQuotes.length > 0));
+}
+
 function renderParseWarnings(): void {
   const box = el("parse-warnings");
   const list = state.parse_warnings || [];
@@ -191,6 +219,7 @@ function syncInputsFromState(): void {
   syncAdviceEditor(cleanLang);
 
   renderParseWarnings();
+  renderDetectedRulesBar();
   renderOptionsEditor();
   renderMatrixEditor();
   renderCustomFieldsEditor();
@@ -416,6 +445,7 @@ function clearSources() {
   el("file-chips").replaceChildren();
   el("raw-preview-text").textContent = "";
   el("raw-drawer").classList.add("hidden");
+  updateDebugExportVisibility();
 }
 
 function syncAdviceEditor(lang: DocLang): void {
@@ -515,6 +545,7 @@ function showSources() {
   el("raw-preview-text").textContent = state.raw_preview || "";
   el("raw-drawer").classList.remove("hidden");
   el("decode-status").textContent = "Imported " + loadedParsedQuotes.length + " MPOS PDF(s).";
+  updateDebugExportVisibility();
 }
 
 // Upload & Mode Controls
@@ -1004,6 +1035,7 @@ function setDocLang(lang: string): void {
   });
   syncAdviceEditor(clean);
   renderMatrixEditor();
+  renderDetectedRulesBar();
   const feedbackEl = el("cv-years-feedback");
   if (feedbackEl && feedbackEl.textContent) {
     const v = validateCashValueYearsInput(el<HTMLInputElement>("f-cv-years").value, state.options || [], clean);
@@ -1721,9 +1753,15 @@ el("more-version-label").addEventListener("click", openChangelogModal);
 el("btn-close-changelog").addEventListener("click", () => changelogDialog.close());
 el("btn-close-changelog-x").addEventListener("click", () => changelogDialog.close());
 
+el("btn-debug-export").addEventListener("click", () => {
+  if (!loadedParsedQuotes.length) return;
+  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.2.0";
+  downloadRedactedDebugJson(loadedParsedQuotes, appVer);
+});
+
 // Init (clean refresh + non-intrusive IndexedDB draft recovery)
 async function boot(): Promise<void> {
-  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.1.5";
+  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.2.0";
   const footerVer = el("editor-version-footer");
   if (footerVer) footerVer.textContent = `JPOS Studio · v${appVer} · Offline & PDPA-Safe`;
   const moreVer = el("more-version-label");

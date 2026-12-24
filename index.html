@@ -112,6 +112,9 @@
           </div>
           <div id="decode-status" class="status-msg">Ready. Drop 1 to 5 MPOS PDFs (powered by PDF Oxide WASM, 100% local &amp; private).</div>
           <div id="parse-warnings" class="parse-warnings"></div>
+          <div id="debug-export-bar" class="debug-export-bar hidden">
+            <button type="button" id="btn-debug-export" class="btn btn-sm">Debug: Export Redacted Layout JSON</button>
+          </div>
           <details id="raw-drawer" class="raw-drawer hidden">
             <summary>Decoded PDF Raw Inspector (Pages 1 &amp; 2)</summary>
             <pre id="raw-preview-text"></pre>
@@ -303,6 +306,7 @@
             </div>
             <button type="button" id="btn-add-custom" class="btn btn-sm" onclick="event.stopPropagation()">+ Add Note</button>
           </summary>
+          <div id="detected-rules-bar" class="detected-rules-bar hidden"></div>
           <div class="note-presets-bar">
             <button type="button" id="btn-note-early-ci" class="btn btn-sm">+ Early CI Cap</button>
             <button type="button" id="btn-note-accel-ci" class="btn btn-sm">+ Accelerated CI Note</button>

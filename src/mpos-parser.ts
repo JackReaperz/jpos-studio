@@ -1,8 +1,13 @@
 import { combined, multiply } from "./money";
 import { openPdfWithOxide, redactNric, type PdfTextItem, type PdfDocumentReader } from "./pdf-engine";
+import { defaultKeywordScanner } from "./keyword-scanner";
+import { matchRiderFromCatalog } from "./product-catalog";
 import type {
   CashValueMilestone,
   CashValueRow,
+  CustomField,
+  DebugLayoutHeaderMeta,
+  DetectedRuleSummary,
   MajestikMeta,
   MatrixRow,
   OptionItem,
@@ -301,6 +306,7 @@ export function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string
   if (!tableHdr) {
     return {
       issues,
+      benefitHeaders: [] as DebugLayoutHeaderMeta[],
       riders: [] as RiderItem[],
       basicSumCovered: null as number | null,
       basicAnnual: null as number | null,
@@ -318,6 +324,9 @@ export function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string
   const lowerY = totalItem ? totalItem.y - 5 : 40;
 
   const headerItems = items.filter((it) => it.y < tableHdr.y && it.y > headerBottomY);
+  const benefitHeaders: DebugLayoutHeaderMeta[] = headerItems
+    .filter((i) => /Basic\s*Plan|Rider|Payment\s*Term|Coverage|Benefit|Annual|Monthly|Loading|Tax/i.test(i.text))
+    .map((i) => ({ label: i.text.trim(), x: i.x, y: i.y }));
   const payTermHdr = headerItems.find((i) => /Payment\s*Term/i.test(i.text));
   const covTermHdr = headerItems.find(
     (i) =>
@@ -487,12 +496,16 @@ export function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string
     deathLabelY = undefined;
 
     const isCompassionate = /Compassionate/i.test(name) && ann === null && mo === null;
+    const isBasicRow = /^Basic Plan\b/i.test(name);
+    const catalogMatch = isBasicRow ? null : matchRiderFromCatalog(name);
     riders.push({
       name: name || "Benefit",
       sum_covered_myr: sumCov !== null ? sumCov : "",
       monthly_myr: isCompassionate ? "Included" : mo !== null ? mo : "",
       annual_myr: isCompassionate ? "Included" : ann !== null ? ann : "",
       ...(effectiveCovTerm !== null ? { coverage_term_years: effectiveCovTerm } : {}),
+      ...(catalogMatch?.matched && catalogMatch.entry ? { catalogId: catalogMatch.entry.id } : {}),
+      ...(catalogMatch && catalogMatch.matchType === "unmapped" ? { unmapped: true } : {}),
     });
   }
 
@@ -505,6 +518,7 @@ export function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string
 
   return {
     issues,
+    benefitHeaders,
     riders,
     basicSumCovered,
     basicAnnual,
@@ -1228,6 +1242,22 @@ export async function parsePdfArrayBuffer(
     }
     if (coverageTerm) highlights.push(`Coverage: ${coverageTerm}`);
 
+    // Layer 3: Single-pass Aho-Corasick keyword & trap scanner across all PDF pages
+    const allPageTexts: string[] = [];
+    const cashValueHeaders: DebugLayoutHeaderMeta[] = [];
+    for (let p = 0; p < reader.pageCount; p++) {
+      const pItems = reader.readPageItems(p);
+      allPageTexts.push(pItems.map((i) => i.text).join(" "));
+      if (cashValueHeaders.length === 0) {
+        const cvHdrs = pItems
+          .filter((i) => /Scenario\s*[XY]|Surrender\s*Value|End\s*of\s*Cert|Account\s*Value/i.test(i.text))
+          .slice(0, 8)
+          .map((i) => ({ label: i.text.trim(), x: i.x, y: i.y }));
+        if (cvHdrs.length > 0) cashValueHeaders.push(...cvHdrs);
+      }
+    }
+    const detectedRules: DetectedRuleSummary[] = defaultKeywordScanner.scanPages(allPageTexts);
+
     return {
       filename: filename || "mpos.pdf",
       client_name: clientName,
@@ -1256,6 +1286,12 @@ export async function parsePdfArrayBuffer(
       all_cash_values: allCashValues,
       missing_fields: missingFields,
       raw_preview: `--- PAGE 1 ---\n${p1Text}\n\n--- PAGE 2 ---\n${p2Text}`,
+      detected_rules: detectedRules,
+      debug_meta: {
+        pageCount: reader.pageCount,
+        benefitHeaders: benefitParsed.benefitHeaders || [],
+        cashValueHeaders,
+      },
     };
   } finally {
     reader.close();
@@ -1280,11 +1316,14 @@ function simplifyRiderDisplayName(rawName: string): string {
   return s || "Benefit";
 }
 
-function classifyRiderBucket(name: string, isConv: boolean): { key: string; label: string } | null {
+function classifyRiderBucket(
+  name: string,
+  isConv: boolean,
+): { key: string; label: string; catalogId?: string; unmapped?: boolean } | null {
   const n = String(name || "").toLowerCase();
   if (/^total\b|^basic plan\b/i.test(n)) return null;
   if (/early\s+lifetime|\bt\s*elci\b|early\s+critical/i.test(n)) {
-    return { key: "early_ci", label: "Early Critical Illness (Multi-Claim)" };
+    return { key: "early_ci", label: "Early Critical Illness (Multi-Claim)", catalogId: "early_lci" };
   }
   if (
     /\bt\s*p(?:ci|p)\b|\bil\s*pdd\b|provider\s*(?:plus|critical|on\s*dd)|i-?provider|waiver|contributor|payor/i.test(n)
@@ -1292,6 +1331,7 @@ function classifyRiderBucket(name: string, isConv: boolean): { key: string; labe
     return {
       key: "waiver",
       label: isConv ? "Waiver of Premium (CI / TPD)" : "Waiver of Contribution (CI / TPD)",
+      catalogId: "waiver_ci_tpd",
     };
   }
   if (/additional\s+lifetime|\bt\s*alci\b|lifetime\s+critical|\bt\s*lci\b|critical\s+illness/i.test(n)) {
@@ -1301,6 +1341,7 @@ function classifyRiderBucket(name: string, isConv: boolean): { key: string; labe
       label: isNonAccel
         ? "Critical Illness (50 Illnesses, Non-Accelerating)"
         : "Critical Illness Coverage (50 Illnesses)",
+      catalogId: isNonAccel ? "ci_non_accelerating" : "ci_accelerating",
     };
   }
   if (
@@ -1308,28 +1349,41 @@ function classifyRiderBucket(name: string, isConv: boolean): { key: string; labe
       n,
     )
   ) {
-    return { key: "medical_card", label: "Room & Board" };
+    return { key: "medical_card", label: "Room & Board", catalogId: "medical_evolusi" };
   }
   if (/\bt\s*hb\b|hospitali[sz]ation\s+benefit|hospital\s+cash/i.test(n)) {
-    return { key: "hospital_cash", label: "Hospital Cash Allowance" };
+    return { key: "hospital_cash", label: "Hospital Cash Allowance", catalogId: "hospital_cash" };
   }
   if (/\bt\s*cabx?\b|comprehensive\s+accident|accident\s+benefit/i.test(n)) {
-    return { key: "accident", label: "Accident Protection (PA)" };
+    return { key: "accident", label: "Accident Protection (PA)", catalogId: "accident_pa" };
   }
   if (/nova\s*saver|i-?saver|\bt\s*saver\b/i.test(n)) {
     return {
       key: "saver",
       label: /nova\s*saver/i.test(n) ? "Nova Saver (Investment Rider)" : "Saver Rider",
+      catalogId: "saver_investment",
     };
   }
   if (/compassionate|khairat/i.test(n)) {
     return {
       key: "khairat",
       label: isConv ? "Compassionate Death Benefit" : "Khairat Kematian / Compassionate",
+      catalogId: "khairat_compassionate",
     };
   }
+
+  // Layer 2: Fuzzy catalog lookup for new/variant codes before falling back to zero-drop unmapped pass-through
+  const catMatch = matchRiderFromCatalog(name);
+  if (catMatch.matched && catMatch.entry) {
+    return {
+      key: `catalog:${catMatch.entry.id}`,
+      label: catMatch.entry.label_en,
+      catalogId: catMatch.entry.id,
+    };
+  }
+
   const clean = simplifyRiderDisplayName(name);
-  return { key: `extra:${clean.toLowerCase()}`, label: clean };
+  return { key: `extra:${clean.toLowerCase()}`, label: clean, unmapped: true };
 }
 
 export function parseYearList(str: string): number[] {
@@ -1642,14 +1696,19 @@ export function buildComparisonMatrix(
     values: opts.map((o) => o.coverage_term || coverageTerm || "-"),
   });
 
-  // 2. Collect unique riders across all options
-  const bucketMap = new Map<string, { label: string; values: string[] }>();
+  // 2. Collect unique riders across all options (zero-drop pass-through for unmapped riders)
+  const bucketMap = new Map<string, { label: string; values: string[]; catalogId?: string; unmapped?: boolean }>();
   opts.forEach((opt, optIdx) => {
     (opt.riders || []).forEach((r) => {
       const b = classifyRiderBucket(r.name, isConv);
       if (!b) return;
       if (!bucketMap.has(b.key)) {
-        bucketMap.set(b.key, { label: b.label, values: Array(n).fill("") });
+        bucketMap.set(b.key, {
+          label: b.label,
+          values: Array(n).fill(""),
+          ...(b.catalogId || r.catalogId ? { catalogId: b.catalogId || r.catalogId } : {}),
+          ...(b.unmapped || r.unmapped ? { unmapped: true } : {}),
+        });
       }
       const entry = bucketMap.get(b.key)!;
       const sumNum = cleanNumber(r.sum_covered_myr);
@@ -1683,8 +1742,17 @@ export function buildComparisonMatrix(
         }
       } else if (sumNum !== null && sumNum > 0) {
         val = fmtRmSimple(sumNum);
+        if (entry.unmapped && moNum !== null && moNum > 0) {
+          val += ` (${fmtRmSimple(moNum)}/mo)`;
+        }
+        if (entry.unmapped && r.coverage_term_years) {
+          val += `\n(${r.coverage_term_years} Years)`;
+        }
       } else if (moNum !== null && moNum > 0) {
         val = `${fmtRmSimple(moNum)}/mo`;
+        if (entry.unmapped && r.coverage_term_years) {
+          val += ` (${r.coverage_term_years} Years)`;
+        }
       }
       if (!entry.values[optIdx]) {
         entry.values[optIdx] = val;
@@ -1803,7 +1871,13 @@ export function buildComparisonMatrix(
   orderKeys.forEach((k) => {
     if (bucketMap.has(k)) {
       const item = bucketMap.get(k)!;
-      rows.push({ section: "Protection & Benefits", label: item.label, values: item.values });
+      rows.push({
+        section: "Protection & Benefits",
+        label: item.label,
+        values: item.values,
+        ...(item.catalogId ? { catalogId: item.catalogId } : {}),
+        ...(item.unmapped ? { unmapped: true } : {}),
+      });
       if (k === "medical_card") {
         const hasMedCol = opts.map((_, idx) => Boolean(item.values[idx]));
         rows.push({
@@ -1821,7 +1895,13 @@ export function buildComparisonMatrix(
     }
   });
   bucketMap.forEach((item) => {
-    rows.push({ section: "Protection & Benefits", label: item.label, values: item.values });
+    rows.push({
+      section: "Protection & Benefits",
+      label: item.label,
+      values: item.values,
+      ...(item.catalogId ? { catalogId: item.catalogId } : {}),
+      ...(item.unmapped ? { unmapped: true } : {}),
+    });
   });
 
   // 4. Projected Cash Value (Scenario Y) (Non-Guaranteed)
@@ -1932,6 +2012,26 @@ export function mergeParsedFiles(parsedList: ParsedQuotation[]): ProposalState |
     resolvedPlanTitle,
   );
 
+  // Aggregate deduplicated keyword/trap rules across all uploaded PDFs and auto-populate Step 5 notes
+  const detectedRuleMap = new Map<string, DetectedRuleSummary>();
+  for (const s of sorted) {
+    for (const rule of s.detected_rules || []) {
+      if (!detectedRuleMap.has(rule.ruleId)) {
+        detectedRuleMap.set(rule.ruleId, rule);
+      }
+    }
+  }
+  const detectedRules = Array.from(detectedRuleMap.values());
+  const autoCustomFields: CustomField[] = [];
+  const seenNoteTitles = new Set<string>();
+  for (const rule of detectedRules) {
+    if (rule.severity === "promo") continue;
+    const key = rule.title_en.trim().toLowerCase();
+    if (seenNoteTitles.has(key)) continue;
+    seenNoteTitles.add(key);
+    autoCustomFields.push({ label: rule.title_en, value: rule.body_en });
+  }
+
   return {
     orientation: "portrait",
     client_name: primary.client_name,
@@ -1955,12 +2055,13 @@ export function mergeParsedFiles(parsedList: ParsedQuotation[]): ProposalState |
     show_cash_value: showCv,
     show_pillars: true,
     cash_value_years: defaultYears.join(", "),
-    custom_fields: [],
+    custom_fields: autoCustomFields,
     options,
     matrix_rows: matrixRows,
     riders: recRiders,
     cash_value_projection: primary.cash_value_projection || [],
     parse_warnings: warnings,
+    detected_rules: detectedRules,
     raw_preview: sorted.map((s) => `=== ${s.filename} ===\n${s.raw_preview}`).join("\n\n"),
   };
 }

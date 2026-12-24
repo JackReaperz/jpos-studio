@@ -68,6 +68,7 @@ export function matrixEditor(host: HTMLElement, state: Proposal) {
               data-mx-key="section"
               .value=${live(displaySec)}
             />
+            ${row.unmapped ? html`<span class="mx-unmapped-pill" title="Newly encountered rider - review or rename">Unmapped</span>` : nothing}
             <button class="btn btn-sm btn-danger mx-del-btn" data-del-mx=${i} title="Remove row">×</button>
           </div>
           <input
