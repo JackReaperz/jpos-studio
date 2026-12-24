@@ -23,6 +23,7 @@ export function wordBlob(state: Proposal) {
       .rec-tag {font-size:7pt;font-weight:bold}
       .opt-th-yr {font-size:8.5pt;font-weight:bold}
       .sheet-footer,.sheet-pillars-strip,.brand-contact-slot {font-size:7pt}
+      .bc-tel {font-weight:bold}
       .sheet-takeaway-strip {font-weight:bold;color:#834107}
     `,
   });

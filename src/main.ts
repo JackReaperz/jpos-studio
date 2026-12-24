@@ -11,7 +11,14 @@ import { dailyEstimate } from "./money";
 import { editAmounts, editCell, isCoverRow } from "./quote-edits";
 import { safeParse } from "valibot";
 import { proposalSchema } from "./model";
-import { buildCashValueRowsForYears, buildComparisonMatrix, sortQuotations } from "./mpos-parser";
+import { CONCEPT_FRAMES } from "./language";
+import {
+  applyCashValueYearsToMatrix,
+  buildComparisonMatrix,
+  parseYearList,
+  sortQuotations,
+  validateCashValueYearsInput,
+} from "./mpos-parser";
 import {
   autoFitSheet,
   buildNanoBananaPrompt,
@@ -128,11 +135,14 @@ function syncInputsFromState(): void {
   el<HTMLInputElement>("f-date").value = state.illustration_date || "";
   el<HTMLInputElement>("f-slot-en").value = state.meeting_slot_en || "";
   el<HTMLInputElement>("f-slot-bm").value = state.meeting_slot_bm || "";
+  el<HTMLSelectElement>("f-concept-frame").value = state.concept_frame_key || "";
   el<HTMLTextAreaElement>("f-advisor-note").value = state.advisor_note || "";
+  el<HTMLTextAreaElement>("f-advisor-note-bm").value = state.advisor_note_bm || "";
   el<HTMLInputElement>("f-campaign-en").value = state.campaign_banner || "";
   el<HTMLInputElement>("f-campaign-bm").value = state.campaign_banner_bm || "";
   el<HTMLInputElement>("f-show-branding").checked = state.show_branding !== false;
   el<HTMLInputElement>("f-show-pillars").checked = state.show_pillars !== false;
+  el<HTMLInputElement>("f-show-prepared-by").checked = state.show_prepared_by !== false;
   el<HTMLInputElement>("f-advisor-name").value = state.advisor_name || "";
   el<HTMLInputElement>("f-agency-phone").value =
     state.agency_phone || JPOS_BRAND_ASSETS.defaultAgencyPhone;
@@ -447,6 +457,7 @@ const fieldMap: Array<[string, keyof ProposalState]> = [
   ["f-slot-en", "meeting_slot_en"],
   ["f-slot-bm", "meeting_slot_bm"],
   ["f-advisor-note", "advisor_note"],
+  ["f-advisor-note-bm", "advisor_note_bm"],
   ["f-campaign-en", "campaign_banner"],
   ["f-campaign-bm", "campaign_banner_bm"],
   ["f-advisor-name", "advisor_name"],
@@ -456,7 +467,7 @@ const fieldMap: Array<[string, keyof ProposalState]> = [
 
 fieldMap.forEach(([id, key]) => {
   const node = el<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(id);
-  node.addEventListener("input", () => {
+  const handleFieldUpdate = () => {
     const val = node.value;
     if (key === "age") {
       state.age = val === "" ? "" : Number(val);
@@ -466,15 +477,22 @@ fieldMap.forEach(([id, key]) => {
       setPlanTitle(state, val);
     } else if (key === "plan_theme") {
       state.plan_theme = val as PlanThemeId;
-      state.is_multi_plan = val === "multi";
     } else {
       (state as unknown as Record<string, string>)[key] = val;
+    }
+    if (key === "advisor_note" || key === "advisor_note_bm") {
+      state.concept_frame_key = "";
+      el<HTMLSelectElement>("f-concept-frame").value = "";
     }
     if (key === "advisor_name" || key === "agency_phone" || key === "agency_address") {
       syncBrandingToActiveProfile();
     }
     renderPreview();
-  });
+  };
+  node.addEventListener("input", handleFieldUpdate);
+  if (node.tagName === "SELECT") {
+    node.addEventListener("change", handleFieldUpdate);
+  }
 });
 
 el<HTMLInputElement>("f-show-branding").addEventListener("change", () => {
@@ -483,6 +501,10 @@ el<HTMLInputElement>("f-show-branding").addEventListener("change", () => {
 });
 el<HTMLInputElement>("f-show-pillars").addEventListener("change", () => {
   state.show_pillars = el<HTMLInputElement>("f-show-pillars").checked;
+  renderPreview();
+});
+el<HTMLInputElement>("f-show-prepared-by").addEventListener("change", () => {
+  state.show_prepared_by = el<HTMLInputElement>("f-show-prepared-by").checked;
   renderPreview();
 });
 
@@ -503,63 +525,14 @@ function bindLogoSwap(inputId: string, stateKey: "custom_ge_logo" | "custom_il_l
 bindLogoSwap("f-swap-ge-logo", "custom_ge_logo");
 bindLogoSwap("f-swap-il-logo", "custom_il_logo");
 
-const CONCEPT_FRAMES: Record<string, { en: string; bm: string }> = {
-  circle_of_life: {
-    en: "Circle of Life: Everything you work hard for depends on one engine, your income. Protecting that income keeps your commitments, lifestyle, and family plans steady even if health stops you from working.",
-    bm: "Circle of Life: Segala komitmen dan impian keluarga bergantung pada satu enjin utama iaitu pendapatan anda. Perlindungan ini memastikan aliran kewangan terus stabil walaupun kesihatan terjejas.",
-  },
-  med_protect: {
-    en: "Medical Protection: A medical card is not only about paying hospital bills, it keeps your hard-earned savings intact when unexpected medical costs hit (terms and waiting periods follow official PDS).",
-    bm: "Perlindungan Perubatan: Kad perubatan bukan sekadar membayar bil hospital, ia melindungi simpanan anda daripada habis apabila kos rawatan tidak dijangka berlaku (tertakluk kepada PDS rasmi).",
-  },
-  emergency_vs_takaful: {
-    en: "Emergency Fund vs Takaful: Savings and protection have different jobs. Your emergency fund handles short-term hiccups; Takaful absorbs major medical or critical illness shocks so years of savings stay untouched.",
-    bm: "Dana Kecemasan vs Takaful: Simpanan dan perlindungan mempunyai peranan berbeza. Dana kecemasan untuk keperluan segera, manakala Takaful menanggung risiko besar agar simpanan bertahun tidak terusik.",
-  },
-  debt_cancel: {
-    en: "Debt Cancellation: Having debt is normal for working adults. The real question is what happens to those loans and monthly commitments if income stops. This plan creates instant funds so your family keeps the assets, not the debt.",
-    bm: "Pelupusan Hutang (Debt Cancellation): Mempunyai komitmen adalah perkara biasa. Persoalannya siapa yang menanggung bayaran bulanan jika pendapatan terhenti. Pelan ini menyediakan dana segera supaya keluarga mewarisi aset, bukan hutang.",
-  },
-  fathers_concept: {
-    en: "Father's Concept (Income Protection): A medical card pays the hospital, not household bills. Protecting 5 to 10 years of income makes sure the monthly paycheck keeps arriving for the people counting on you.",
-    bm: "Konsep Perlindungan Pendapatan: Kad perubatan membayar pihak hospital, bukan bil rumah dan belanja dapur. Perlindungan pendapatan 5 hingga 10 tahun memastikan keluarga terus terjaga.",
-  },
-  life_four_needs: {
-    en: "L.I.F.E. Four Needs: Structured protection covering Liabilities (debts), Income replacement, Final expenses, and Education funding so no major gap is left behind.",
-    bm: "Konsep L.I.F.E.: Perlindungan menyeluruh yang merangkumi Liabiliti (hutang), Penggantian Pendapatan, Kos Akhir, dan Dana Pendidikan anak-anak.",
-  },
-  roots_trees: {
-    en: "Roots & Trees (Wealth Building & Retirement): While you are working, you build the tree. Later in life, the tree provides shade and stability. Projected cash values are non-guaranteed and follow official PDS.",
-    bm: "Roots & Trees (Pembinaan Aset & Persaraan): Semasa bekerja, kita membina pokok. Di usia persaraan, pokok itu memberi teduhan kewangan. Nilai tunai unjuran adalah tidak dijamin dan tertakluk kepada PDS rasmi.",
-  },
-  flow_of_water: {
-    en: "Flow of Water (Wealth Distribution & Hibah): Having assets and having fast cash available when family needs it are two different things. Hibah provides immediate liquidity straight to beneficiaries without estate delays.",
-    bm: "Flow of Water (Agihan Harta & Hibah): Mempunyai aset dan mempunyai tunai segera adalah dua perkara berbeza. Hibah memberi kecairan tunai terus kepada penerima tanpa menunggu proses pembahagian harta pusaka yang panjang.",
-  },
-  education_fund: {
-    en: "Education Funding: Sets aside a disciplined path for your child's tertiary education while protecting the plan with waiver benefits so their studies stay on track no matter what happens.",
-    bm: "Dana Pendidikan: Membina tabung pendidikan anak secara berdisiplin dengan perlindungan pengecualian caruman agar masa depan pelajaran mereka kekal terjamin.",
-  },
-  co_medical: {
-    en: "Company Medical Layer 2: Keep your employer card as Layer 1 and pair a personal RM3k/RM20k deductible backup (which auto-drops at age 60) so coverage stays with you if you change jobs or retire.",
-    bm: "Sandaran Perubatan Syarikat (Lapisan Kedua): Kekalkan kad syarikat sebagai lapisan pertama dan miliki kad peribadi berdeduktibel (turun automatik pada umur 60) supaya perlindungan kekal milik anda.",
-  },
-  biz_owner: {
-    en: "Business & Income Engine: Without employer sick leave or group cover, personal CI cash plus medical protection shields both household commitments and business cashflow.",
-    bm: "Pemilik Perniagaan: Tanpa cuti sakit bergaji atau kad syarikat, perlindungan penyakit kritikal dan perubatan peribadi melindungi aliran tunai rumah serta perniagaan.",
-  },
-  majestik: {
-    en: "Disciplined Goal Saver (i-Great Majestik): Fixed contribution term with Guaranteed Issuance Offer (GIO) and yearly boosters when paid on time (subject to terms in PDS).",
-    bm: "Simpanan Matlamat Berdisiplin (i-Great Majestik): Tempoh sumbangan tetap dengan Tawaran Pengeluaran Terjamin (GIO) serta penggalak tahunan mengikut terma PDS.",
-  },
-};
-
 el<HTMLSelectElement>("f-concept-frame").addEventListener("change", () => {
   const k = el<HTMLSelectElement>("f-concept-frame").value;
+  state.concept_frame_key = k || "";
   if (k && CONCEPT_FRAMES[k]) {
-    const isBm = String(state.doc_lang || "en").toLowerCase() === "bm";
-    state.advisor_note = isBm ? CONCEPT_FRAMES[k].bm : CONCEPT_FRAMES[k].en;
+    state.advisor_note = CONCEPT_FRAMES[k].en;
+    state.advisor_note_bm = CONCEPT_FRAMES[k].bm;
     el<HTMLTextAreaElement>("f-advisor-note").value = state.advisor_note;
+    el<HTMLTextAreaElement>("f-advisor-note-bm").value = state.advisor_note_bm;
     renderPreview();
   }
 });
@@ -701,33 +674,20 @@ el("matrix-edit-list").addEventListener("click", (e) => {
   }
 });
 
-function parseYearList(str: string): number[] {
-  return String(str || "")
-    .split(/[\s,/]+/)
-    .map((x) => Number(x.trim()))
-    .filter((n) => Number.isFinite(n) && n > 0 && n <= 100);
-}
-
 function applyCashValueYears(yearStr: string): void {
-  const yrs = parseYearList(yearStr);
-  if (!yrs.length) return;
-  state.cash_value_years = yrs.join(", ");
-  el<HTMLInputElement>("f-cv-years").value = state.cash_value_years;
-  const nonCvRows = (state.matrix_rows || []).filter(
-    (r) =>
-      !/cash\s*value|nilai\s*tunai/i.test(String(r.section || "")) &&
-      !/^Year\s+\d+\s+Cash\s+Value/i.test(String(r.label || "")),
-  );
-  let newCvRows = buildCashValueRowsForYears(state.options, yrs);
-  if (newCvRows.length === 0) {
-    const n = (state.options || []).length;
-    newCvRows = yrs.map((yr) => ({
-      section: "Projected Cash Value (Scenario Y) (Non-Guaranteed)",
-      label: `Year ${yr} Cash Value`,
-      values: Array(n).fill(""),
-    }));
+  const lang: DocLang = state.doc_lang === "bm" ? "bm" : "en";
+  const validation = validateCashValueYearsInput(yearStr, state.options || [], lang);
+  const feedbackEl = el("cv-years-feedback");
+  if (feedbackEl) {
+    feedbackEl.textContent = validation.message;
+    feedbackEl.classList.toggle("is-error", validation.isError);
   }
-  state.matrix_rows = [...nonCvRows, ...newCvRows];
+  if (!validation.validYears.length) return;
+
+  state.show_cash_value = true;
+  state.cash_value_years = validation.validYears.join(", ");
+  el<HTMLInputElement>("f-cv-years").value = state.cash_value_years;
+  state.matrix_rows = applyCashValueYearsToMatrix(state.matrix_rows || [], state.options || [], validation.validYears);
   renderMatrixEditor();
   renderPreview();
 }
@@ -872,6 +832,12 @@ function setDocLang(lang: string): void {
   document.querySelectorAll<HTMLButtonElement>("[data-lang-opt]").forEach((b) => {
     b.classList.toggle("active", b.dataset.langOpt === clean);
   });
+  const feedbackEl = el("cv-years-feedback");
+  if (feedbackEl && feedbackEl.textContent) {
+    const v = validateCashValueYearsInput(el<HTMLInputElement>("f-cv-years").value, state.options || [], clean);
+    feedbackEl.textContent = v.message;
+    feedbackEl.classList.toggle("is-error", v.isError);
+  }
   renderPreview();
 }
 document.querySelectorAll<HTMLButtonElement>("[data-lang-opt]").forEach((btn) => {
@@ -1089,11 +1055,14 @@ function buildBlankState(): ProposalState {
     illustration_date: "",
     meeting_slot_en: "our chat tomorrow",
     meeting_slot_bm: "sesi kita esok",
+    concept_frame_key: "",
     advisor_note: "",
+    advisor_note_bm: "",
     campaign_banner: "",
     campaign_banner_bm: "",
     show_branding: true,
     show_pillars: true,
+    show_prepared_by: state.show_prepared_by !== false,
     advisor_name: state.advisor_name || "",
     agency_phone: state.agency_phone || JPOS_BRAND_ASSETS.defaultAgencyPhone,
     agency_address: state.agency_address || JPOS_BRAND_ASSETS.defaultAgencyAddress,
@@ -1417,7 +1386,7 @@ el("btn-guest-session").addEventListener("click", async () => {
 
 // Init (with IndexedDB per-profile auto-restore & Shared PC guard)
 async function boot(): Promise<void> {
-  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.1.1";
+  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.1.2";
   const footerVer = el("editor-version-footer");
   if (footerVer) footerVer.textContent = `JPOS Studio · v${appVer} · Offline & PDPA-Safe`;
   const moreVer = el("more-version-label");

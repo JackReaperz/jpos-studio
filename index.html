@@ -210,7 +210,14 @@
               </div>
             </div>
             <div class="form-grid">
-              <div class="field"><label for="f-advisor-name">Advisor Name</label><input type="text" id="f-advisor-name" placeholder="Your Name" /></div>
+              <div class="field">
+                <label for="f-advisor-name">Advisor Name</label>
+                <input type="text" id="f-advisor-name" placeholder="Your Name" />
+                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:inline-flex; align-items:center; gap:5px; cursor:pointer; margin-top:4px; text-transform:none; letter-spacing:0;">
+                  <input type="checkbox" id="f-show-prepared-by" checked style="width:auto;" />
+                  Show "Prepared by:" prefix
+                </label>
+              </div>
               <div class="field"><label for="f-agency-phone">Agency Phone</label><input type="text" id="f-agency-phone" /></div>
               <div class="field full"><label for="f-agency-address">Office Address</label><input type="text" id="f-agency-address" /></div>
             </div>
@@ -256,6 +263,7 @@
               <input type="text" id="f-cv-years" class="cv-year-input" value="10, 20, 30" placeholder="e.g. 5, 10, 15" title="Comma-separated years to pull from PDF" />
               <button type="button" id="btn-apply-cv-years" class="btn btn-sm btn-primary">Apply</button>
             </div>
+            <div id="cv-years-feedback" class="cv-year-feedback" role="status" aria-live="polite"></div>
           </div>
           <datalist id="mx-section-list">
             <option value="Plan Overview"></option>
@@ -305,8 +313,12 @@
               </select>
             </div>
             <div class="field full">
-              <label for="f-advisor-note">Best Advice (Optional on PDF/Word)</label>
+              <label for="f-advisor-note">Best Advice (EN - Optional on PDF/Word)</label>
               <textarea id="f-advisor-note"></textarea>
+            </div>
+            <div class="field full">
+              <label for="f-advisor-note-bm">Best Advice (BM - Optional, falls back to EN if empty)</label>
+              <textarea id="f-advisor-note-bm" placeholder="Optional Bahasa Melayu advice"></textarea>
             </div>
             <div class="field">
               <label for="f-campaign-en">Campaign Strip (EN)</label>

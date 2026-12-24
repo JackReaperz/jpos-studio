@@ -1,4 +1,12 @@
-import { translate } from "./language";
+import {
+  CONCEPT_FRAMES,
+  translate,
+  translateCommonPhrase,
+  translateCustomLabel,
+  translateMetaValue,
+  translateOptionLabel,
+  translateRowLabel,
+} from "./language";
 import { isCoverRow } from "./quote-edits";
 import { JPOS_BRAND_ASSETS } from "./brand-assets";
 import { buildComparisonMatrix, detectPlanTheme, hasMultiplePlans } from "./mpos-parser";
@@ -182,19 +190,25 @@ export function setPlanTitle(state: ProposalState, title: string) {
 export function visiblePlan(state: ProposalState) {
   const visible = state.options.filter((o) => !o.hidden && o.plan_name);
   const multi = hasMultiplePlans(visible);
-  const wasMulti = state.is_multi_plan || state.plan_theme === "multi" || defaultComparison.test(state.plan_name);
+  const wasMulti = state.is_multi_plan || defaultComparison.test(state.plan_name);
   const single = visible[0];
-  if (!multi && single && wasMulti)
-    return { is_multi_plan: false, plan_theme: single.plan_theme ?? ("auto" as const), plan_name: single.plan_name! };
-  if (multi)
+  if (!multi && single && wasMulti) {
+    return {
+      is_multi_plan: false,
+      plan_theme: state.plan_theme && state.plan_theme !== "auto" ? state.plan_theme : ("auto" as const),
+      plan_name: single.plan_name!,
+    };
+  }
+  if (multi) {
     return {
       is_multi_plan: true,
-      plan_theme: "multi" as const,
+      plan_theme: !state.plan_theme || state.plan_theme === "auto" ? ("multi" as const) : state.plan_theme,
       plan_name:
         state.comparison_title ||
         (state.product_line === "takaful" ? "Multi-Plan Takaful Comparison" : "Multi-Plan Insurance Comparison"),
     };
-  return { is_multi_plan: false, plan_theme: state.plan_theme, plan_name: state.plan_name };
+  }
+  return { is_multi_plan: false, plan_theme: state.plan_theme || ("auto" as const), plan_name: state.plan_name };
 }
 
 export function isMultiPlanState(state: ProposalState) {
@@ -460,14 +474,14 @@ function formatMatrixCell(rawVal: unknown, lang: DocLang): string {
   if (/^n\/?a$/i.test(s) || /^tidak\s*berkenaan$/i.test(s)) {
     return `<span class="gap-pill">${isBm ? "Tidak Berkenaan" : "N/A"}</span>`;
   }
-  if (!s || s === "-") return "—";
+  if (!s || s === "-") return "-";
   if (isGapValue(s)) {
     return `<span class="gap-pill">${isBm ? "Tidak Termasuk" : "Not Included"}</span>`;
   }
   if (/^(included|yes|true|termasuk|\u2713)$/i.test(s)) {
     return `<span class="inc-pill">&#10003; ${isBm ? "Termasuk" : "Included"}</span>`;
   }
-  return `<span class="val-strong">${escMultiline(s)}</span>`;
+  return `<span class="val-strong">${escMultiline(isBm ? translateCommonPhrase(s, lang) : s)}</span>`;
 }
 
 function shouldMergeRowCells(row: MatrixRow, options: OptionItem[]): boolean {
@@ -520,8 +534,36 @@ function getVisibleOptionPairs(state: ProposalState): Array<{ opt: OptionItem; o
 export function coverageText(state: ProposalState, index: number) {
   const opt = state.options[index];
   const row = state.matrix_rows.find(isCoverRow);
-  if (row) return row.values[index]?.trim() || "—";
-  return opt.plan_theme === "majestik" ? "—" : fmtRm(opt.sum_covered_myr);
+  if (row) return row.values[index]?.trim() || "-";
+  return opt.plan_theme === "majestik" ? "-" : fmtRm(opt.sum_covered_myr);
+}
+
+export function formatAdvisorContact(state: ProposalState, lang?: DocLang): string {
+  const isBm = (lang ?? state.doc_lang) === "bm";
+  const name = sanitizeNoEmDash(state.advisor_name || "").trim();
+  const phone = sanitizeNoEmDash(state.agency_phone || JPOS_BRAND_ASSETS.defaultAgencyPhone || "").trim();
+  if (!name) {
+    return `Tel: ${phone}`;
+  }
+  const prefix = state.show_prepared_by !== false ? (isBm ? "Disediakan oleh: " : "Prepared by: ") : "";
+  return phone ? `${prefix}${name} · ${phone}` : `${prefix}${name}`;
+}
+
+export function resolveAdvisorNote(state: ProposalState, lang?: DocLang): string {
+  const isBm = (lang ?? state.doc_lang) === "bm";
+  const frame = state.concept_frame_key ? CONCEPT_FRAMES[state.concept_frame_key] : undefined;
+  if (isBm) {
+    if (state.advisor_note_bm && state.advisor_note_bm.trim()) return state.advisor_note_bm;
+    if (frame) return frame.bm;
+    return state.advisor_note || "";
+  }
+  if (frame) {
+    if (state.advisor_note && state.advisor_note.trim() && state.advisor_note.trim() !== frame.bm) {
+      return state.advisor_note;
+    }
+    return frame.en;
+  }
+  return state.advisor_note || "";
 }
 
 export function visibleProposal(state: ProposalState): ProposalState {
@@ -550,35 +592,37 @@ export function buildSummarySheetHtml(state: ProposalState): string {
 
   const profileBits = [
     state.age ? `ANB: ${esc(state.age)} ${isBm ? "Tahun" : "Yrs"}` : "ANB: N/A",
-    state.gender ? esc(state.gender) : "",
+    state.gender ? esc(translateMetaValue(state.gender, lang)) : "",
     esc(formatSmokerDisplay(state.smoker, isBm)),
-    state.occupation_class ? esc(state.occupation_class) : "",
+    state.occupation_class ? esc(translateMetaValue(state.occupation_class, lang)) : "",
   ].filter(Boolean);
 
   const metaBits = [
-    state.payment_term ? `${isBm ? "Bayaran" : "Pay Mode"}: ${esc(state.payment_term)}` : "",
+    state.payment_term ? `${isBm ? "Bayaran" : "Pay Mode"}: ${esc(translateMetaValue(state.payment_term, lang))}` : "",
     state.illustration_date ? `${isBm ? "Tarikh" : "Date"}: ${esc(state.illustration_date)}` : "",
   ].filter(Boolean);
 
+  const usePerColColors = theme.id === "multi";
   const thOptionsHtml = options
     .map((opt, idx) => {
       const isRec = Boolean(opt.recommended);
-      const colTheme = resolveOptionTheme(opt, theme, isMulti);
-      const colBg = isMulti ? colTheme.bannerBg : isRec ? theme.recHeaderBg : theme.headerBg;
-      const colTxt = isMulti ? colTheme.bannerText : theme.headerText;
-      const inlineStyle = isMulti ? `style="background:${colBg};color:${colTxt};"` : "";
+      const colTheme = resolveOptionTheme(opt, theme, usePerColColors);
+      const colBg = usePerColColors ? colTheme.bannerBg : isRec ? theme.recHeaderBg : theme.headerBg;
+      const colTxt = usePerColColors ? colTheme.bannerText : theme.headerText;
+      const inlineStyle = usePerColColors ? `style="background:${colBg};color:${colTxt};"` : "";
       const planBadge =
         isMulti && opt.plan_name
-          ? `<span class="opt-plan-pill" style="background:${colTheme.headerBg};color:${colTheme.headerText};">${esc(opt.plan_name)}</span>`
+          ? `<span class="opt-plan-pill" style="background:${usePerColColors ? colTheme.headerBg : theme.bannerBg};color:${usePerColColors ? colTheme.headerText : theme.bannerText};">${esc(opt.plan_name)}</span>`
           : "";
+      const optLabel = translateOptionLabel(opt.label || `${isBm ? "Pilihan" : "Option"} ${idx + 1}`, lang);
       return `<th class="opt-th ${isRec ? "is-rec-col" : ""}" data-col-idx="${idx}" data-qe="option" ${inlineStyle}>
         <div class="opt-th-top">
           ${planBadge}
-          <span class="opt-th-lbl" ${isMulti ? `style="color:${colTxt};"` : ""}>${esc(opt.label || `${isBm ? "Pilihan" : "Option"} ${idx + 1}`)}</span>
+          <span class="opt-th-lbl" ${usePerColColors ? `style="color:${colTxt};"` : ""}>${esc(optLabel)}</span>
           ${isRec ? `<span class="rec-tag">${isBm ? "CADANGAN TERBAIK" : "RECOMMENDED"}</span>` : ""}
         </div>
-        <div class="opt-th-price" ${isMulti ? `style="color:${colTxt};"` : ""}>${esc(fmtRm(opt.monthly_myr))}<span>${isBm ? "/bln" : "/mo"}</span></div>
-        <div class="opt-th-yr" ${isMulti ? `style="color:${colTxt};"` : ""}>${esc(fmtRm(opt.annual_myr))}${isBm ? "/thn" : "/yr"}</div>
+        <div class="opt-th-price" ${usePerColColors ? `style="color:${colTxt};"` : ""}>${esc(fmtRm(opt.monthly_myr))}<span>${isBm ? "/bln" : "/mo"}</span></div>
+        <div class="opt-th-yr" ${usePerColColors ? `style="color:${colTxt};"` : ""}>${esc(fmtRm(opt.annual_myr))}${isBm ? "/thn" : "/yr"}</div>
       </th>`;
     })
     .join("");
@@ -594,10 +638,11 @@ export function buildSummarySheetHtml(state: ProposalState): string {
       tbodyRows.push(`<tr class="sec-divider-row"><td colspan="${totalCols}">${esc(sec)}</td></tr>`);
     }
     const isKhairat = /khairat|compassionate/i.test(String(row.label || ""));
+    const displayRowLabel = translateRowLabel(row.label || (isBm ? "Manfaat" : "Benefit"), lang);
     if (shouldMergeRowCells(row, options)) {
       const firstVal = Array.isArray(row.values) ? row.values[0] : "";
       tbodyRows.push(
-        `<tr class="${isKhairat ? "khairat-row" : ""}"><td class="feat-col">${escMultiline(row.label || (isBm ? "Manfaat" : "Benefit"))}</td><td colspan="${options.length}" class="merged-cell" data-qe="matrix_cell" data-row-idx="${rIdx}" data-col-idx="0" data-merged="1">${formatMatrixCell(firstVal, lang)}</td></tr>`,
+        `<tr class="${isKhairat ? "khairat-row" : ""}"><td class="feat-col">${escMultiline(displayRowLabel)}</td><td colspan="${options.length}" class="merged-cell" data-qe="matrix_cell" data-row-idx="${rIdx}" data-col-idx="0" data-merged="1">${formatMatrixCell(firstVal, lang)}</td></tr>`,
       );
       return;
     }
@@ -610,14 +655,14 @@ export function buildSummarySheetHtml(state: ProposalState): string {
       .join("");
 
     tbodyRows.push(
-      `<tr class="${isKhairat ? "khairat-row" : ""}"><td class="feat-col">${escMultiline(row.label || (isBm ? "Manfaat" : "Benefit"))}</td>${cellsHtml}</tr>`,
+      `<tr class="${isKhairat ? "khairat-row" : ""}"><td class="feat-col">${escMultiline(displayRowLabel)}</td>${cellsHtml}</tr>`,
     );
   });
 
   const customHtml =
     customFields.length > 0
       ? `<div class="sheet-notes-strip">${customFields
-          .map((f) => `<span><strong>${esc(f.label)}:</strong> ${esc(f.value)}</span>`)
+          .map((f) => `<span><strong>${esc(translateCustomLabel(f.label, lang))}:</strong> ${esc(f.value)}</span>`)
           .join("  |  ")}</div>`
       : "";
 
@@ -627,8 +672,9 @@ export function buildSummarySheetHtml(state: ProposalState): string {
     : "";
 
   const advisorName = (state.advisor_name || "").trim() || (isBm ? "Perunding Icon Legacy" : "Icon Legacy Advisor");
-  const takeawayHtml = state.advisor_note
-    ? `<div class="sheet-takeaway-strip" data-qe="advisor_note"><strong>${isBm ? "Nasihat Terbaik" : "Best Advice"}:</strong> ${esc(state.advisor_note)}</div>`
+  const resolvedAdvice = resolveAdvisorNote(state, lang);
+  const takeawayHtml = resolvedAdvice
+    ? `<div class="sheet-takeaway-strip" data-qe="advisor_note"><strong>${isBm ? "Nasihat Terbaik" : "Best Advice"}:</strong> ${esc(resolvedAdvice)}</div>`
     : "";
 
   const pillarsHtml =
@@ -641,8 +687,8 @@ export function buildSummarySheetHtml(state: ProposalState): string {
   const showBrand = state.show_branding !== false;
   const geSrc = state.custom_ge_logo || JPOS_BRAND_ASSETS.greatEasternPng || "";
   const ilSrc = state.custom_il_logo || JPOS_BRAND_ASSETS.iconLegacyPng || "";
-  const agPhone = state.agency_phone || JPOS_BRAND_ASSETS.defaultAgencyPhone;
   const agAddr = state.agency_address || JPOS_BRAND_ASSETS.defaultAgencyAddress;
+  const contactLine = formatAdvisorContact(state, lang);
 
   const brandStripHtml =
     showBrand && (geSrc || ilSrc)
@@ -650,7 +696,7 @@ export function buildSummarySheetHtml(state: ProposalState): string {
           <div class="brand-ge-slot">${geSrc ? `<img class="brand-ge-img" src="${esc(geSrc)}" alt="Great Eastern" />` : esc(terms.operator)}</div>
           <div class="brand-il-slot">${ilSrc ? `<img class="brand-il-img" src="${esc(ilSrc)}" alt="Icon Legacy" />` : "Icon Legacy"}</div>
           <div class="brand-contact-slot">
-            <div class="bc-tel">Tel: ${esc(agPhone)}</div>
+            <div class="bc-tel">${esc(contactLine)}</div>
             <div class="bc-addr">${esc(agAddr)}</div>
           </div>
         </div>`

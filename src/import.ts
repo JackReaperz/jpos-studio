@@ -28,9 +28,9 @@ export function validateBatch(quotes: ParsedQuotation[]) {
     if (!checked.success)
       for (const issue of checked.issues) missing.add(labels[getDotPath(issue) ?? ""] ?? "quotation");
     if (q.plan_theme !== "majestik" && !(q.sum_covered_myr > 0)) missing.add("Basic coverage");
-    if (missing.size) throw Error(q.filename + " — missing or invalid " + [...missing].join(", "));
+    if (missing.size) throw Error(q.filename + " - missing or invalid " + [...missing].join(", "));
     for (const key of ["client_name", "age", "gender", "smoker", "occupation_class", "product_line"] as const) {
-      if (normalize(q[key]) !== normalize(quotes[0][key])) throw Error(q.filename + " — mismatched " + labels[key]);
+      if (normalize(q[key]) !== normalize(quotes[0][key])) throw Error(q.filename + " - mismatched " + labels[key]);
     }
   }
 }
@@ -43,7 +43,7 @@ export async function importBatch(files: File[], current: ProposalState, previou
       if (!/\.pdf$/i.test(file.name)) throw Error("Expected a PDF");
       parsed.push(await parsePdfArrayBuffer(await file.arrayBuffer(), file.name));
     } catch (error) {
-      throw Error(file.name + " — " + (error instanceof Error ? error.message : String(error)));
+      throw Error(file.name + " - " + (error instanceof Error ? error.message : String(error)));
     }
   }
   return importQuotes(parsed, current, previous);
@@ -60,6 +60,7 @@ export function importQuotes(newQuotes: ParsedQuotation[], current: ProposalStat
     doc_lang,
     show_branding,
     show_pillars,
+    show_prepared_by,
     advisor_name,
     agency_phone,
     agency_address,
@@ -72,6 +73,7 @@ export function importQuotes(newQuotes: ParsedQuotation[], current: ProposalStat
     doc_lang,
     show_branding,
     show_pillars,
+    show_prepared_by,
     advisor_name,
     agency_phone,
     agency_address,

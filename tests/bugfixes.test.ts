@@ -1,6 +1,35 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { unzipSync, strFromU8 } from "fflate";
+import { parse } from "valibot";
+import { proposalSchema } from "../src/model";
 import { SAMPLE_STATE } from "../src/sample";
-import type { ParsedQuotation } from "../src/types";
+import {
+  applyCashValueYearsToMatrix,
+  buildCashValueRowsForYears,
+  buildComparisonMatrix,
+  extractClientProfile,
+  parseBenefitTable,
+  parseYearList,
+  validateCashValueYearsInput,
+} from "../src/mpos-parser";
+import {
+  buildSummarySheetHtml,
+  formatAdvisorContact,
+  PLAN_THEMES,
+  resolveAdvisorNote,
+  resolvePlanTheme,
+  visiblePlan,
+} from "../src/proposal-renderer";
+import {
+  CONCEPT_FRAMES,
+  translateCustomLabel,
+  translateMetaValue,
+  translateOptionLabel,
+  translateRowLabel,
+} from "../src/language";
+import { wordBlob } from "../src/docx-exporter";
+import type { PdfTextItem } from "../src/pdf-engine";
+import type { ParsedQuotation, ProposalState } from "../src/types";
 
 const idbStore = new Map<string, unknown>();
 const idbMocks = vi.hoisted(() => ({
@@ -19,9 +48,13 @@ vi.mock("idb-keyval", () => ({
   }),
 }));
 
-vi.mock("../src/mpos-parser", () => ({
-  parsePdfArrayBuffer: idbMocks.parseImpl,
-}));
+vi.mock("../src/mpos-parser", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/mpos-parser")>();
+  return {
+    ...actual,
+    parsePdfArrayBuffer: idbMocks.parseImpl,
+  };
+});
 
 function makeQuote(filename: string): ParsedQuotation {
   return {
@@ -198,5 +231,316 @@ describe("v4.1.1 bugfix regressions", () => {
     expect("withPdfPassword" in pdfEngine).toBe(false);
     expect(typeof pdfEngine.openPdfWithOxide).toBe("function");
     expect(pdfEngine.openPdfWithOxide.length).toBe(1); // second param has default value
+  });
+});
+
+function makeBaseState(overrides: Partial<ProposalState> = {}): ProposalState {
+  return {
+    ...structuredClone(SAMPLE_STATE),
+    ...overrides,
+  };
+}
+
+describe("v4.1.2 Fix 1: Template Color Theme Overrides", () => {
+  const multiPlanOptions = [
+    {
+      label: "Option A - i-Medi Evolusi",
+      plan_name: "i-Great Evo (i-Medi Evolusi)",
+      plan_theme: "evolusi" as const,
+      sum_covered_myr: 100000,
+      monthly_myr: 250,
+      annual_myr: 3000,
+      recommended: false,
+    },
+    {
+      label: "Option B - i-Medi Signature",
+      plan_name: "i-Great Evo (i-Medi Signature)",
+      plan_theme: "signature" as const,
+      sum_covered_myr: 150000,
+      monthly_myr: 350,
+      annual_myr: 4200,
+      recommended: true,
+    },
+  ];
+
+  it("defaults multi-plan quotes to 'multi' only when plan_theme is 'auto'", () => {
+    const state = makeBaseState({
+      plan_theme: "auto",
+      options: multiPlanOptions,
+      matrix_rows: [{ section: "Protection & Benefits", label: "Death / TPD", values: ["RM100,000", "RM150,000"] }],
+    });
+    expect(visiblePlan(state).plan_theme).toBe("multi");
+    expect(resolvePlanTheme(state).id).toBe("multi");
+  });
+
+  it("respects an explicit single palette chosen on a multi-plan comparison", () => {
+    const state = makeBaseState({
+      plan_theme: "chinta",
+      is_multi_plan: true,
+      options: multiPlanOptions,
+      matrix_rows: [{ section: "Protection & Benefits", label: "Death / TPD", values: ["RM100,000", "RM150,000"] }],
+    });
+    expect(visiblePlan(state).plan_theme).toBe("chinta");
+    expect(resolvePlanTheme(state).id).toBe("chinta");
+    const html = buildSummarySheetHtml(state);
+    expect(html).toContain("theme-chinta");
+    expect(html).toContain(PLAN_THEMES.chinta.bannerBg);
+    expect(html).not.toContain(PLAN_THEMES.evolusi.bannerBg);
+  });
+
+  it("respects picking 'multi' on a single-plan quote without snapping back to 'auto'", () => {
+    const state = makeBaseState({
+      plan_theme: "multi",
+      is_multi_plan: false,
+    });
+    expect(visiblePlan(state).plan_theme).toBe("multi");
+    expect(resolvePlanTheme(state).id).toBe("multi");
+    const html = buildSummarySheetHtml(state);
+    expect(html).toContain("theme-multi");
+  });
+});
+
+describe("v4.1.2 Fix 2: Child Medical Plan Coverage Term & Per-Rider Terms + Person Covered Priority", () => {
+  it("recognizes merged 'Coverage Term' header and 3-line wrapped Death/TPD row for juvenile Age 25 term", () => {
+    const items: PdfTextItem[] = [
+      { text: "BENEFIT TABLE", x: 36, y: 500 },
+      { text: "Basic Plan and Rider(s)", x: 36, y: 475 },
+      { text: "Coverage Term", x: 145, y: 475 },
+      { text: "Benefit Amount", x: 205, y: 475 },
+      { text: "Annualised", x: 270, y: 475 },
+      { text: "Monthly", x: 500, y: 475 },
+      { text: "0123 - Basic Plan", x: 36, y: 450 },
+      { text: "Death/TPD Benefit", x: 36, y: 436 },
+      { text: "(Basic Sum", x: 36, y: 424 },
+      { text: "Covered)", x: 36, y: 414 },
+      { text: "19", x: 150, y: 414 },
+      { text: "50,000", x: 220, y: 414 },
+      { text: "1,200.00", x: 275, y: 414 },
+      { text: "100.00", x: 505, y: 414 },
+      { text: "Rider(s)", x: 36, y: 392 },
+      { text: "T MEEV200", x: 36, y: 376 },
+      { text: "19", x: 150, y: 376 },
+      { text: "200", x: 220, y: 376 },
+      { text: "960.00", x: 275, y: 376 },
+      { text: "80.00", x: 505, y: 376 },
+      { text: "Total (RM)", x: 36, y: 350 },
+      { text: "2,160.00", x: 275, y: 350 },
+      { text: "180.00", x: 505, y: 350 },
+    ];
+
+    const parsed = parseBenefitTable(items, {}, "i-Great Evo");
+    expect(parsed.coverageTermYears).toBe(19);
+    expect(parsed.basicSumCovered).toBe(50000);
+    expect(parsed.riders.find((r) => r.name.includes("T MEEV200"))?.coverage_term_years).toBe(19);
+  });
+
+  it("notes medical rider maturity age in the matrix when shorter than Basic Plan term", () => {
+    const rows = buildComparisonMatrix(
+      [
+        {
+          label: "Option A",
+          plan_name: "i-Great Evo (i-Medi Evolusi)",
+          plan_theme: "evolusi",
+          sum_covered_myr: 50000,
+          monthly_myr: 180,
+          annual_myr: 2160,
+          coverage_term: "74 Years (Up to Age 80)",
+          coverage_term_years: 74,
+          medical_annual_limit: "RM2,000,000",
+          medical_deductible: "RM500 / Certificate Year",
+          recommended: true,
+          riders: [
+            {
+              name: "T MEEV200 - i-Medi Evolusi",
+              sum_covered_myr: 200,
+              monthly_myr: 80,
+              annual_myr: 960,
+              coverage_term_years: 19,
+            },
+          ],
+        },
+      ],
+      "takaful",
+      "74 Years (Up to Age 80)",
+      false,
+    );
+    const rbRow = rows.find((r) => r.label === "Room & Board");
+    expect(rbRow?.values[0]).toContain("RM200 R&B/Day");
+    expect(rbRow?.values[0]).toContain("Up to Age 25");
+  });
+
+  it("prioritizes Person Covered (Child) over Participant (Parent) in both left/right and top/bottom layouts", () => {
+    const sideBySideItems: PdfTextItem[] = [
+      { text: "Participant", x: 36, y: 740 },
+      { text: "Person Covered", x: 310, y: 740 },
+      { text: "Name", x: 36, y: 720 },
+      { text: "Ahmad Parent", x: 120, y: 720 },
+      { text: "Name", x: 310, y: 720 },
+      { text: "Aiman Child", x: 400, y: 720 },
+      { text: "Age Next Birthday", x: 36, y: 700 },
+      { text: "38", x: 140, y: 700 },
+      { text: "Age Next Birthday", x: 310, y: 700 },
+      { text: "6", x: 420, y: 700 },
+      { text: "Gender", x: 36, y: 680 },
+      { text: "Male", x: 120, y: 680 },
+      { text: "Gender", x: 310, y: 680 },
+      { text: "Female", x: 400, y: 680 },
+      { text: "Smoker", x: 36, y: 660 },
+      { text: "Yes", x: 120, y: 660 },
+      { text: "Smoker", x: 310, y: 660 },
+      { text: "No", x: 400, y: 660 },
+      { text: "BENEFIT TABLE", x: 36, y: 500 },
+    ];
+    const sideProfile = extractClientProfile(sideBySideItems);
+    expect(sideProfile.clientName).toBe("Aiman Child");
+    expect(sideProfile.ageNum).toBe(6);
+    expect(sideProfile.gender).toBe("Female");
+    expect(sideProfile.smoker).toBe("No");
+
+    const stackedItems: PdfTextItem[] = [
+      { text: "Participant", x: 36, y: 740 },
+      { text: "Name", x: 36, y: 720 },
+      { text: "Parent Name", x: 120, y: 720 },
+      { text: "Age Next Birthday", x: 36, y: 700 },
+      { text: "40", x: 140, y: 700 },
+      { text: "Person Covered", x: 36, y: 650 },
+      { text: "Name", x: 36, y: 630 },
+      { text: "Child Name", x: 120, y: 630 },
+      { text: "Age Next Birthday", x: 36, y: 610 },
+      { text: "5", x: 140, y: 610 },
+      { text: "Gender", x: 36, y: 590 },
+      { text: "Male", x: 120, y: 590 },
+      { text: "Smoker", x: 36, y: 570 },
+      { text: "No", x: 120, y: 570 },
+      { text: "BENEFIT TABLE", x: 36, y: 500 },
+    ];
+    const stackedProfile = extractClientProfile(stackedItems);
+    expect(stackedProfile.clientName).toBe("Child Name");
+    expect(stackedProfile.ageNum).toBe(5);
+    expect(stackedProfile.gender).toBe("Male");
+    expect(stackedProfile.smoker).toBe("No");
+  });
+});
+
+describe("v4.1.2 Fix 3: Custom Cash Value Years, Validation Feedback & Cell Preservation", () => {
+  it("deduplicates and sorts valid integer years 1-100 and validates missing/invalid input", () => {
+    expect(parseYearList("20, 5, 10, 5, 101, 0, abc, 10")).toEqual([5, 10, 20]);
+
+    const bad = validateCashValueYearsInput("abc, 0, 150", SAMPLE_STATE.options, "en");
+    expect(bad.isError).toBe(true);
+    expect(bad.validYears).toEqual([]);
+    expect(bad.message).toMatch(/1 and 100/i);
+
+    const missingEn = validateCashValueYearsInput("5, 12, 20", SAMPLE_STATE.options, "en");
+    expect(missingEn.isError).toBe(false);
+    expect(missingEn.missingYears).toEqual([12]);
+    expect(missingEn.message).toContain("12");
+    expect(missingEn.message).toContain("5, 10, 15, 20, 25, 30");
+
+    const missingBm = validateCashValueYearsInput("12", SAMPLE_STATE.options, "bm");
+    expect(missingBm.message).toContain("tiada dalam PDF");
+  });
+
+  it("keeps rows for missing requested years with '-', cleans old/BM/Majestik CV rows, and preserves manual edits", () => {
+    const rows = buildCashValueRowsForYears(SAMPLE_STATE.options, [5, 12]);
+    expect(rows.map((r) => r.label)).toEqual(["Year 5 Cash Value", "Year 12 Cash Value"]);
+    expect(rows[1].values).toEqual(["-", "-", "-"]);
+
+    const existing = [
+      { section: "Protection & Benefits", label: "Death / TPD", values: ["RM250,000", "RM350,000", "RM500,000"] },
+      { section: "Nilai Tunai Dijangka", label: "Tahun 10 Nilai Tunai", values: ["RM99,999", "RM33,333", "RM47,624"] },
+      { section: "Projected Cash Value (Scenario Y) (Non-Guaranteed)", label: "Year 10 Surrender Value (PIA)", values: ["RM1,000", "-", "-"] },
+      { section: "Projected Cash Value (Scenario Y) (Non-Guaranteed)", label: "Total Maturity Benefit (incl. Maturity Booster)", values: ["RM50,000", "-", "-"] },
+    ];
+    const updated = applyCashValueYearsToMatrix(existing, SAMPLE_STATE.options, [5, 10]);
+    expect(updated.map((r) => r.label)).toEqual(["Death / TPD", "Year 5 Cash Value", "Year 10 Cash Value"]);
+    expect(updated[2].values[0]).toBe("RM99,999");
+  });
+});
+
+describe("v4.1.2 Fix 4: Advisor Name Next to Phone + Optional Prepared by Prefix", () => {
+  it("formats advisor contact in EN, BM, without prefix, and with empty advisor name", async () => {
+    const base = makeBaseState({ advisor_name: "Ali", agency_phone: "012-3456789", show_prepared_by: true });
+    expect(formatAdvisorContact(base, "en")).toBe("Prepared by: Ali · 012-3456789");
+    expect(formatAdvisorContact(base, "bm")).toBe("Disediakan oleh: Ali · 012-3456789");
+
+    const htmlWithPrefix = buildSummarySheetHtml(base);
+    expect(htmlWithPrefix).toContain("Prepared by: Ali · 012-3456789");
+
+    const noPrefix = { ...base, show_prepared_by: false };
+    expect(formatAdvisorContact(noPrefix, "en")).toBe("Ali · 012-3456789");
+    expect(buildSummarySheetHtml(noPrefix)).toContain(">Ali · 012-3456789<");
+
+    const noName = { ...base, advisor_name: "" };
+    expect(formatAdvisorContact(noName, "en")).toBe("Tel: 012-3456789");
+    expect(buildSummarySheetHtml(noName)).toContain("Tel: 012-3456789");
+
+    const blob = await wordBlob(base);
+    const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+    const xml = strFromU8(files["word/document.xml"]);
+    expect(xml).toContain("Prepared by: Ali · 012-3456789");
+  });
+});
+
+describe("v4.1.2 Fix 5: Complete EN / BM Translation & Best Advice Switching", () => {
+  it("translates matrix labels, header metadata, preset option labels, and custom note labels in BM", () => {
+    expect(translateRowLabel("Plan Maturity Age", "bm")).toBe("Umur Matang Pelan");
+    expect(translateRowLabel("Term of Contribution", "bm")).toBe("Tempoh Sumbangan");
+    expect(translateRowLabel("Year 20 Cash Value", "bm")).toBe("Nilai Tunai Tahun 20");
+    expect(translateRowLabel("Year 10 Surrender Value (PIA)", "bm")).toBe("Nilai Serahan Tahun 10 (PIA)");
+    expect(translateRowLabel("Total Maturity Benefit", "bm")).toBe("Jumlah Manfaat Matang");
+
+    expect(translateMetaValue("Female", "bm")).toBe("Perempuan");
+    expect(translateMetaValue("Class 1", "bm")).toBe("Kelas 1");
+    expect(translateMetaValue("Regular Monthly", "bm")).toBe("Bulanan Tetap");
+    expect(translateMetaValue("19 Years (Up to Age 25)", "bm")).toBe("19 Tahun (Sehingga Umur 25)");
+
+    expect(translateOptionLabel("Option A - Core", "bm")).toBe("Pilihan A - Teras");
+    expect(translateOptionLabel("Option B - Balanced", "bm")).toBe("Pilihan B - Seimbang");
+    expect(translateOptionLabel("Option C - Max Shield", "bm")).toBe("Pilihan C - Perlindungan Maksimum");
+    expect(translateCustomLabel("Early CI Cap", "bm")).toBe("Had Penyakit Kritikal Awal");
+
+    const bmHtml = buildSummarySheetHtml(makeBaseState({ doc_lang: "bm" }));
+    expect(bmHtml).toContain("Perempuan");
+    expect(bmHtml).toContain("Kelas 1");
+    expect(bmHtml).toContain("Bulanan Tetap");
+    expect(bmHtml).toContain("Pilihan A - Teras");
+    expect(bmHtml).toContain("Tempoh / Matang Pelan");
+    expect(bmHtml).toContain("Umur 80 (Lanjutan Auto 100)");
+    expect(bmHtml).toContain("Nilai Tunai Tahun 10");
+    expect(bmHtml).toContain("Had Penyakit Kritikal Awal");
+    expect(bmHtml).not.toContain("\u2014");
+  });
+
+  it("switches concept frame advice between EN and BM and supports custom advisor_note_bm fallback", () => {
+    const framed = makeBaseState({
+      concept_frame_key: "med_protect",
+      advisor_note: CONCEPT_FRAMES.med_protect.en,
+    });
+    expect(resolveAdvisorNote(framed, "en")).toBe(CONCEPT_FRAMES.med_protect.en);
+    expect(resolveAdvisorNote(framed, "bm")).toBe(CONCEPT_FRAMES.med_protect.bm);
+    expect(buildSummarySheetHtml({ ...framed, doc_lang: "bm" })).toContain("Perlindungan Perubatan:");
+
+    const customBm = makeBaseState({
+      concept_frame_key: "",
+      advisor_note: "Custom EN advice",
+      advisor_note_bm: "Nasihat BM khas",
+    });
+    expect(resolveAdvisorNote(customBm, "bm")).toBe("Nasihat BM khas");
+
+    const fallbackBm = makeBaseState({
+      concept_frame_key: "",
+      advisor_note: "Custom EN advice",
+      advisor_note_bm: "",
+    });
+    expect(resolveAdvisorNote(fallbackBm, "bm")).toBe("Custom EN advice");
+
+    const validated = parse(proposalSchema, {
+      ...customBm,
+      show_prepared_by: false,
+      doc_lang: "bm",
+    });
+    expect(validated.show_prepared_by).toBe(false);
+    expect(validated.advisor_note_bm).toBe("Nasihat BM khas");
   });
 });

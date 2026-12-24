@@ -84,7 +84,7 @@ function groupRowsByY(items: PdfTextItem[], tolerance = 4.5): YRow[] {
   return rows;
 }
 
-function getFieldAfterLabel(rows: YRow[], labelRegex: RegExp): string {
+function getFieldAfterLabel(rows: YRow[], labelRegex: RegExp, maxX = 300): string {
   const rightColStopRe = /^(?:Contribution|Premium)\s*Mode|^Term\s+of\s+Certificate/i;
   for (const row of rows) {
     const idx = row.items.findIndex((it) => labelRegex.test(it.text));
@@ -96,7 +96,7 @@ function getFieldAfterLabel(rows: YRow[], labelRegex: RegExp): string {
     }
     const rest: string[] = [];
     for (const it of row.items.slice(idx + 1)) {
-      if (it.x >= 300 || rightColStopRe.test(it.text.trim())) break;
+      if (it.x >= maxX || rightColStopRe.test(it.text.trim())) break;
       if (it.x <= labelItem.x) continue;
       const cleaned = it.text.replace(/^:\s*/, "").trim();
       if (cleaned) rest.push(cleaned);
@@ -105,12 +105,73 @@ function getFieldAfterLabel(rows: YRow[], labelRegex: RegExp): string {
 
     const rightAny = row.items
       .slice(idx + 1)
-      .filter((it) => !rightColStopRe.test(it.text.trim()))
+      .filter((it) => it.x < maxX && !rightColStopRe.test(it.text.trim()))
       .map((it) => it.text.replace(/^:\s*/, "").trim())
       .filter(Boolean);
     if (rightAny.length > 0) return rightAny[0];
   }
   return "";
+}
+
+export function extractClientProfile(page2Items: PdfTextItem[]) {
+  const tableHdr = page2Items.find((it) => /BENEFIT\s*TABLE/i.test(it.text));
+  const topItems = tableHdr ? page2Items.filter((it) => it.y > tableHdr.y) : page2Items;
+  const p2Rows = groupRowsByY(page2Items, 4.5);
+
+  const personCoveredHdr = topItems.find((it) => /Person\s+Covered/i.test(it.text));
+  const participantHdr = topItems.find(
+    (it) =>
+      /\bParticipant\b/i.test(it.text) &&
+      !/Investment|Account|Fund|Contribution|Benefit|Summary|Illustration|Person\s+Covered/i.test(it.text),
+  );
+
+  let profileRows = p2Rows;
+  let profileMaxX = 300;
+
+  if (personCoveredHdr && participantHdr) {
+    const sideBySide =
+      Math.abs(personCoveredHdr.y - participantHdr.y) <= 20 &&
+      Math.abs(personCoveredHdr.x - participantHdr.x) > 80;
+    if (sideBySide) {
+      if (personCoveredHdr.x < participantHdr.x) {
+        const splitX = participantHdr.x - 10;
+        const slice = topItems.filter((it) => it.y <= personCoveredHdr.y + 4 && it.x < splitX);
+        profileRows = groupRowsByY(slice, 4.5);
+        profileMaxX = splitX;
+      } else {
+        const splitX = personCoveredHdr.x - 10;
+        const slice = topItems.filter((it) => it.y <= personCoveredHdr.y + 4 && it.x >= splitX);
+        profileRows = groupRowsByY(slice, 4.5);
+        profileMaxX = Infinity;
+      }
+    } else if (personCoveredHdr.y > participantHdr.y) {
+      const slice = topItems.filter((it) => it.y <= personCoveredHdr.y + 4 && it.y > participantHdr.y + 4);
+      profileRows = groupRowsByY(slice, 4.5);
+      profileMaxX = 300;
+    } else {
+      const slice = topItems.filter((it) => it.y <= personCoveredHdr.y + 4);
+      profileRows = groupRowsByY(slice, 4.5);
+      profileMaxX = 300;
+    }
+  }
+
+  const readProfileField = (re: RegExp) =>
+    getFieldAfterLabel(profileRows, re, profileMaxX) || getFieldAfterLabel(p2Rows, re, 300);
+
+  const clientName = readProfileField(/^Name(?:\s*:|$)/i);
+  const gender = readProfileField(/^Gender/i);
+  const ageStr = readProfileField(/^Age Next Birthday/i);
+  const ageNum: number | "" = Number(ageStr) || "";
+  const status = readProfileField(/^Smoker/i);
+  const smoker = /^(yes|smoker|ya|perokok|true)$/i.test(status)
+    ? "Yes"
+    : /^(no|non[- ]?smoker|tidak|bukan perokok|false)$/i.test(status)
+      ? "No"
+      : "";
+  const occRaw = readProfileField(/^Occupation Class/i);
+  const occClass = occRaw ? (/class/i.test(occRaw) ? titleCasePhrase(occRaw) : `Class ${occRaw}`) : "";
+
+  return { clientName, gender, ageNum, smoker, occClass };
 }
 
 function getRightColumnField(rows: YRow[], labelRegex: RegExp): string {
@@ -260,7 +321,8 @@ export function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string
   const payTermHdr = headerItems.find((i) => /Payment\s*Term/i.test(i.text));
   const covTermHdr = headerItems.find(
     (i) =>
-      (/^Coverage$/i.test(i.text.trim()) && (!payTermHdr || i.x > payTermHdr.x + 20)) ||
+      ((/^Coverage(?:\s*Term)?$/i.test(i.text.trim()) || /Coverage\s*Term/i.test(i.text.trim())) &&
+        (!payTermHdr || i.x > payTermHdr.x + 20)) ||
       (!payTermHdr && /^Term$/i.test(i.text.trim()) && i.x > 110),
   );
   const benefitHdr = headerItems.find(
@@ -300,6 +362,10 @@ export function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string
 
   const pendingLeft: string[] = [];
   let deathLabelY: number | undefined;
+  let basicSectionCovTerm: number | null = null;
+  let basicSectionPayTerm: number | null = null;
+  let pendingCovTerm: number | null = null;
+  let pendingPayTerm: number | null = null;
   const riders: RiderItem[] = [];
   let currentSection = "";
   let totalMonthly: number | null = null;
@@ -324,11 +390,15 @@ export function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string
     if (/^\d{4}\s*-\s*Basic Plan/i.test(leftJoined) || /^Basic Plan\*?$/i.test(leftJoined)) {
       currentSection = "Basic Plan";
       pendingLeft.length = 0;
+      pendingCovTerm = null;
+      pendingPayTerm = null;
       continue;
     }
     if (/^(?:Unit\s+deduction\s+)?Rider(?:\(s\))?\**$/i.test(leftJoined)) {
       currentSection = "Rider";
       pendingLeft.length = 0;
+      pendingCovTerm = null;
+      pendingPayTerm = null;
       continue;
     }
 
@@ -349,8 +419,15 @@ export function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string
     const payTermNum = payTermItem ? cleanNumber(payTermItem.text) : null;
     const covTermNum = covTermItem ? cleanNumber(covTermItem.text) : null;
 
+    if (currentSection === "Basic Plan") {
+      if (covTermNum && !basicSectionCovTerm) basicSectionCovTerm = covTermNum;
+      if (payTermNum && !basicSectionPayTerm) basicSectionPayTerm = payTermNum;
+    }
+
     const hasNumericRow = sumCov !== null || ann !== null || mo !== null;
     if (!hasNumericRow) {
+      if (covTermNum !== null) pendingCovTerm = covTermNum;
+      if (payTermNum !== null) pendingPayTerm = payTermNum;
       if (leftJoined) {
         if (
           riders.length > 0 &&
@@ -362,12 +439,20 @@ export function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string
           } else if (!/^Covered\)$/i.test(leftJoined)) {
             last.name = `${last.name} ${leftJoined}`.replace(/\s+/g, " ").trim();
           }
+          if (covTermNum !== null && !last.coverage_term_years) {
+            last.coverage_term_years = covTermNum;
+          }
         } else if (!/Additional Accidental Death Benefit/i.test(leftJoined)) {
           pendingLeft.push(leftJoined);
         }
       }
       continue;
     }
+
+    const effectiveCovTerm = covTermNum ?? pendingCovTerm;
+    const effectivePayTerm = payTermNum ?? pendingPayTerm;
+    pendingCovTerm = null;
+    pendingPayTerm = null;
 
     let name = [...pendingLeft, leftJoined].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
     pendingLeft.length = 0;
@@ -390,14 +475,14 @@ export function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string
     if (
       currentSection === "Basic Plan" &&
       deathLabelY !== undefined &&
-      deathLabelY - row.y <= 14 &&
+      deathLabelY - row.y <= 24 &&
       (!leftJoined || /^(?:Death\s*\/\s*TPD|\(|Covered\))/i.test(leftJoined))
     ) {
       name = `Basic Plan - ${planName || "Basic"} (${name})`;
       basicSumCovered = sumCov;
       basicAnnual = ann;
-      paymentTermYears = payTermNum;
-      coverageTermYears = covTermNum;
+      paymentTermYears = effectivePayTerm;
+      coverageTermYears = effectiveCovTerm;
     }
     deathLabelY = undefined;
 
@@ -407,7 +492,15 @@ export function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string
       sum_covered_myr: sumCov !== null ? sumCov : "",
       monthly_myr: isCompassionate ? "Included" : mo !== null ? mo : "",
       annual_myr: isCompassionate ? "Included" : ann !== null ? ann : "",
+      ...(effectiveCovTerm !== null ? { coverage_term_years: effectiveCovTerm } : {}),
     });
+  }
+
+  if (!coverageTermYears && basicSectionCovTerm) {
+    coverageTermYears = basicSectionCovTerm;
+  }
+  if (!paymentTermYears && basicSectionPayTerm) {
+    paymentTermYears = basicSectionPayTerm;
   }
 
   return {
@@ -908,18 +1001,7 @@ export async function parsePdfArrayBuffer(
       rawPlan.replace(/^\d{4}\s+/, "").trim() || (p1Text.match(/Plan Name\s*:?\s*(.+)/i)?.[1] || "").trim();
     const typeOfPlan = getFieldAfterLabel(p2Rows, /^Type Of Plan/i);
     const paymentMode = getRightColumnField(p2Rows, /^(Contribution|Premium) Mode/i);
-    const clientName = getFieldAfterLabel(p2Rows, /^Name(?:\s*:|$)/i);
-    const gender = getFieldAfterLabel(p2Rows, /^Gender/i);
-    const ageStr = getFieldAfterLabel(p2Rows, /^Age Next Birthday/i);
-    const ageNum: number | "" = Number(ageStr) || "";
-    const status = getFieldAfterLabel(p2Rows, /^Smoker/i);
-    const smoker = /^(yes|smoker|ya|perokok|true)$/i.test(status)
-      ? "Yes"
-      : /^(no|non[- ]?smoker|tidak|bukan perokok|false)$/i.test(status)
-        ? "No"
-        : "";
-    const occRaw = getFieldAfterLabel(p2Rows, /^Occupation Class/i);
-    const occClass = occRaw ? (/class/i.test(occRaw) ? titleCasePhrase(occRaw) : `Class ${occRaw}`) : "";
+    const { clientName, gender, ageNum, smoker, occClass } = extractClientProfile(page2Items);
 
     let dateRaw = "";
     const dateItem =
@@ -1250,13 +1332,189 @@ function classifyRiderBucket(name: string, isConv: boolean): { key: string; labe
   return { key: `extra:${clean.toLowerCase()}`, label: clean };
 }
 
+export function parseYearList(str: string): number[] {
+  const seen = new Set<number>();
+  for (const token of String(str || "").split(/[\s,/]+/)) {
+    const trimmed = token.trim();
+    if (!trimmed) continue;
+    if (!/^\d+$/.test(trimmed)) continue;
+    const n = Number(trimmed);
+    if (Number.isInteger(n) && n >= 1 && n <= 100) {
+      seen.add(n);
+    }
+  }
+  return Array.from(seen).sort((a, b) => a - b);
+}
+
+export function getAvailableCashValueYears(options: OptionItem[]): number[] {
+  const years = new Set<number>();
+  for (const opt of Array.isArray(options) ? options.slice(0, 5) : []) {
+    opt.majestik_meta?.surrender?.forEach((r) => {
+      if (Number.isInteger(r.year) && r.year >= 1) years.add(r.year);
+    });
+    (opt.all_cash_values || []).forEach((r) => {
+      const y = Number(r?.year);
+      if (Number.isInteger(y) && y >= 1) years.add(y);
+    });
+    (opt.cash_value_projection || []).forEach((cv) => {
+      const ym = String(cv.milestone || "").match(/Year\s+(\d+)/i);
+      if (ym) {
+        const y = Number(ym[1]);
+        if (Number.isInteger(y) && y >= 1) years.add(y);
+      }
+    });
+  }
+  return Array.from(years).sort((a, b) => a - b);
+}
+
+export function validateCashValueYearsInput(
+  rawInput: string,
+  options: OptionItem[],
+  lang: "en" | "bm" = "en",
+): { validYears: number[]; invalidTokens: string[]; missingYears: number[]; availableYears: number[]; message: string; isError: boolean } {
+  const isBm = lang === "bm";
+  const tokens = String(rawInput || "")
+    .split(/[\s,/]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  const validSet = new Set<number>();
+  const invalidTokens: string[] = [];
+
+  for (const t of tokens) {
+    if (!/^\d+$/.test(t)) {
+      invalidTokens.push(t);
+      continue;
+    }
+    const n = Number(t);
+    if (!Number.isInteger(n) || n < 1 || n > 100) {
+      invalidTokens.push(t);
+      continue;
+    }
+    validSet.add(n);
+  }
+
+  const validYears = Array.from(validSet).sort((a, b) => a - b);
+  const availableYears = getAvailableCashValueYears(options);
+  const availSet = new Set(availableYears);
+  const missingYears = validYears.filter((y) => !availSet.has(y));
+
+  const formatRange = (yrs: number[]) => {
+    if (yrs.length === 0) return "";
+    if (yrs.length <= 8) return yrs.join(", ");
+    return `${yrs[0]}-${yrs[yrs.length - 1]} (${yrs.length} ${isBm ? "tahun" : "years"})`;
+  };
+
+  if (validYears.length === 0) {
+    const message = isBm
+      ? "Sila masukkan nombor tahun yang sah antara 1 hingga 100 (cth. 5, 10, 20)."
+      : "Enter valid integer years between 1 and 100 (e.g. 5, 10, 20).";
+    return { validYears, invalidTokens, missingYears, availableYears, message, isError: true };
+  }
+
+  const parts: string[] = [];
+  if (invalidTokens.length > 0) {
+    parts.push(
+      isBm
+        ? `Input tidak sah diabaikan: ${invalidTokens.join(", ")} (guna tahun 1-100).`
+        : `Ignored invalid input: ${invalidTokens.join(", ")} (use years 1-100).`,
+    );
+  }
+  if (missingYears.length > 0) {
+    if (availableYears.length === 0) {
+      parts.push(
+        isBm
+          ? `Tiada data nilai tunai diekstrak daripada PDF. Tahun ${missingYears.join(", ")} ditunjukkan sebagai "-".`
+          : `No cash value data found in loaded PDF(s). Year(s) ${missingYears.join(", ")} shown as "-".`,
+      );
+    } else {
+      parts.push(
+        isBm
+          ? `Tahun ${missingYears.join(", ")} tiada dalam PDF (ditunjukkan sebagai "-"). Tahun tersedia: ${formatRange(availableYears)}.`
+          : `Year(s) ${missingYears.join(", ")} not found in loaded PDF(s) (shown as "-"). Available years: ${formatRange(availableYears)}.`,
+      );
+    }
+  }
+
+  return {
+    validYears,
+    invalidTokens,
+    missingYears,
+    availableYears,
+    message: parts.join(" "),
+    isError: false,
+  };
+}
+
+export function isCashValueMatrixRow(row: { section?: string; label?: string }): boolean {
+  const sec = String(row.section || "");
+  const lbl = String(row.label || "");
+  return (
+    /cash\s*value|nilai\s*tunai|surrender\s*value|nilai\s*serahan|maturity\s*benefit|manfaat\s*matang/i.test(sec) ||
+    /^(?:Year|Tahun)\s+\d+\s+(?:Cash\s+Value|Surrender\s+Value|Nilai\s+Tunai|Nilai\s+Serahan)/i.test(lbl) ||
+    /^Total\s+Maturity\s+Benefit|^Jumlah\s+Manfaat\s+Matang/i.test(lbl)
+  );
+}
+
+function cashValueRowKey(label: string): string {
+  const s = String(label || "").trim().toLowerCase();
+  const cvM = s.match(/^(?:year|tahun)\s+(\d+)\s+(?:cash\s+value|nilai\s+tunai)/i);
+  if (cvM) return `cv:${cvM[1]}`;
+  const survM = s.match(/^(?:year|tahun)\s+(\d+)\s+(?:surrender\s+value|nilai\s+serahan)\s*\(([^)]+)\)/i);
+  if (survM) return `surv:${survM[1]}:${survM[2].trim().toLowerCase()}`;
+  if (/^(?:total\s+maturity\s+benefit|jumlah\s+manfaat\s+matang)/i.test(s)) return "maturity";
+  return s;
+}
+
+export function applyCashValueYearsToMatrix(
+  existingRows: MatrixRow[],
+  options: OptionItem[],
+  years: number[],
+): MatrixRow[] {
+  const existingCvValues = new Map<string, string[]>();
+  const nonCvRows = (existingRows || []).filter((r) => {
+    if (isCashValueMatrixRow(r)) {
+      existingCvValues.set(cashValueRowKey(r.label), [...(r.values || [])]);
+      return false;
+    }
+    return true;
+  });
+
+  let newCvRows = buildCashValueRowsForYears(options, years);
+  if (newCvRows.length === 0) {
+    const n = (options || []).length;
+    newCvRows = years.map((yr) => ({
+      section: "Projected Cash Value (Scenario Y) (Non-Guaranteed)",
+      label: `Year ${yr} Cash Value`,
+      values: Array(n).fill("-"),
+    }));
+  }
+
+  newCvRows = newCvRows.map((row) => {
+    const prev = existingCvValues.get(cashValueRowKey(row.label));
+    if (!prev) return row;
+    return {
+      ...row,
+      values: row.values.map((val, idx) => {
+        const oldVal = (prev[idx] || "").trim();
+        return oldVal && oldVal !== "-" ? oldVal : val;
+      }),
+    };
+  });
+
+  return [...nonCvRows, ...newCvRows];
+}
+
 export function buildCashValueRowsForYears(options: OptionItem[], selectedYears?: number[] | null): MatrixRow[] {
   const opts = Array.isArray(options) ? options.slice(0, 5) : [];
   if (opts.length === 0) return [];
 
-  const cleanYears = (Array.isArray(selectedYears) ? selectedYears : [])
-    .map((y) => Number(y))
-    .filter((y) => Number.isFinite(y) && y > 0 && y <= 100);
+  const cleanYears = Array.from(
+    new Set(
+      (Array.isArray(selectedYears) ? selectedYears : [])
+        .map((y) => Number(y))
+        .filter((y) => Number.isInteger(y) && y >= 1 && y <= 100),
+    ),
+  ).sort((a, b) => a - b);
 
   const optYearMaps = opts.map((opt) => {
     const mp = new Map<number, number>();
@@ -1278,7 +1536,7 @@ export function buildCashValueRowsForYears(options: OptionItem[], selectedYears?
   const unionYears = new Set<number>();
   opts.forEach((o) => o.majestik_meta?.surrender?.forEach((r) => unionYears.add(r.year)));
   optYearMaps.forEach((mp) => mp.forEach((_, yr) => unionYears.add(yr)));
-  if (unionYears.size === 0) return [];
+  if (unionYears.size === 0 && cleanYears.length === 0) return [];
 
   let yearsToUse = cleanYears;
   if (yearsToUse.length === 0) {
@@ -1287,18 +1545,23 @@ export function buildCashValueRowsForYears(options: OptionItem[], selectedYears?
     yearsToUse = preferred.length >= 2 ? preferred : sortedAvail.slice(0, 3);
   }
 
+  const allMajestik = opts.every((o) => o.plan_theme === "majestik" || Boolean(o.majestik_meta));
   const section = "Projected Cash Value (Scenario Y) (Non-Guaranteed)";
   const result: MatrixRow[] = [];
-  const amounts = (n: number | null | undefined) => (n === 0 ? "RM0" : fmtRmSimple(n));
+  const amounts = (n: number | null | undefined) => (n === 0 ? "RM0" : fmtRmSimple(n) || "-");
   for (const year of yearsToUse) {
-    if (optYearMaps.some((m) => m.has(year)))
+    const accounts = opts.map((o) => o.majestik_meta?.surrender?.find((r) => r.year === year));
+    const hasMajestikYear = accounts.some(Boolean);
+    const hasStandardYear = optYearMaps.some((m) => m.has(year));
+
+    if (!allMajestik && (hasStandardYear || !hasMajestikYear)) {
       result.push({
         section,
         label: "Year " + year + " Cash Value",
         values: optYearMaps.map((m) => amounts(m.get(year))),
       });
-    const accounts = opts.map((o) => o.majestik_meta?.surrender?.find((r) => r.year === year));
-    if (accounts.some(Boolean)) {
+    }
+    if (hasMajestikYear || allMajestik) {
       for (const [name, key] of [
         ["PIA", "piaY"],
         ["PUA", "puaY"],
@@ -1401,6 +1664,22 @@ export function buildComparisonMatrix(
           val = fmtRmSimple(sumNum) + " R&B/Day";
         } else {
           val = fmtRmSimple(sumNum) || "Included";
+        }
+        const riderTerm = r.coverage_term_years;
+        const basicTerm = opt.coverage_term_years;
+        if (riderTerm && basicTerm && riderTerm < basicTerm) {
+          const termStr = opt.coverage_term || coverageTerm || "";
+          const endAgeMatch = termStr.match(/Up\s+to\s+Age\s+(\d+)/i);
+          if (endAgeMatch) {
+            const inferredAge = Number(endAgeMatch[1]) - basicTerm;
+            if (inferredAge >= 0) {
+              val += `\n(Up to Age ${inferredAge + riderTerm})`;
+            } else {
+              val += `\n(${riderTerm} Years Term)`;
+            }
+          } else {
+            val += `\n(${riderTerm} Years Term)`;
+          }
         }
       } else if (sumNum !== null && sumNum > 0) {
         val = fmtRmSimple(sumNum);

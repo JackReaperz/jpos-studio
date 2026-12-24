@@ -4,7 +4,13 @@ const text = v.string();
 const amount = v.union([v.literal(""), v.number()]);
 const cost = v.union([text, v.number()]);
 const themes = ["signature", "evolusi", "shield", "chinta", "megaplus", "nova", "majestik"] as const;
-const rider = v.object({ name: text, sum_covered_myr: amount, monthly_myr: cost, annual_myr: cost });
+const rider = v.object({
+  name: text,
+  sum_covered_myr: amount,
+  monthly_myr: cost,
+  annual_myr: cost,
+  coverage_term_years: v.nullish(v.number()),
+});
 const maturity = v.object({
   surrender: v.optional(
     v.array(v.object({ year: v.number(), piaX: v.number(), piaY: v.number(), puaX: v.number(), puaY: v.number() })),
@@ -82,7 +88,10 @@ export const proposalSchema = v.pipe(
     campaign_banner: text,
     campaign_banner_bm: text,
     advisor_note: text,
+    advisor_note_bm: v.optional(text),
+    concept_frame_key: v.optional(text),
     advisor_name: v.optional(text),
+    show_prepared_by: v.optional(v.boolean()),
     agency_phone: v.optional(text),
     agency_address: v.optional(text),
     custom_ge_logo: logo,

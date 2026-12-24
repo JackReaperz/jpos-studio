@@ -28,6 +28,7 @@ export interface RiderItem {
   sum_covered_myr: number | "";
   monthly_myr: number | string;
   annual_myr: number | string;
+  coverage_term_years?: number | null;
 }
 
 export interface CashValueRow {
@@ -152,7 +153,10 @@ export interface ProposalState {
   meeting_slot_en: string;
   meeting_slot_bm: string;
   advisor_name?: string;
+  show_prepared_by?: boolean;
+  concept_frame_key?: string;
   advisor_note: string;
+  advisor_note_bm?: string;
   campaign_banner: string;
   campaign_banner_bm: string;
   show_branding?: boolean;

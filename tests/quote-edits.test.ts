@@ -14,7 +14,7 @@ it("keeps a missing cover and an undecided recommendation neutral", () => {
   state.options.forEach((o) => (o.recommended = false));
   const row = state.matrix_rows.find(isCoverRow)!;
   editCell(state, row, 0, "");
-  expect(coverageText(state, 0)).toBe("—");
+  expect(coverageText(state, 0)).toBe("-");
   expect(buildNanoBananaPrompt(state)).toContain("Not specified");
   expect(buildNanoBananaPrompt(state)).not.toContain("highlight badge on the recommended column");
   expect(buildWhatsAppPitches(state).en).not.toContain("my pick");
