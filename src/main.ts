@@ -1,6 +1,7 @@
 import "./styles.css";
 import Panzoom, { type PanzoomObject } from "@panzoom/panzoom";
 import Sortable from "sortablejs";
+import changelogRaw from "../CHANGELOG.md?raw";
 import { JPOS_BRAND_ASSETS } from "./brand-assets";
 import { SAMPLE_STATE } from "./sample";
 import { optionsEditor, matrixEditor, notesEditor } from "./editors";
@@ -72,6 +73,7 @@ let presentPanzoom: PanzoomObject | null = null;
 let autoSaveTimer: number | null = null;
 let activeProfileId: string = getActiveProfileId();
 let profilesCache: AgentProfile[] = [];
+let adviceEditLang: DocLang = "en";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -136,8 +138,6 @@ function syncInputsFromState(): void {
   el<HTMLInputElement>("f-slot-en").value = state.meeting_slot_en || "";
   el<HTMLInputElement>("f-slot-bm").value = state.meeting_slot_bm || "";
   el<HTMLSelectElement>("f-concept-frame").value = state.concept_frame_key || "";
-  el<HTMLTextAreaElement>("f-advisor-note").value = state.advisor_note || "";
-  el<HTMLTextAreaElement>("f-advisor-note-bm").value = state.advisor_note_bm || "";
   el<HTMLInputElement>("f-campaign-en").value = state.campaign_banner || "";
   el<HTMLInputElement>("f-campaign-bm").value = state.campaign_banner_bm || "";
   el<HTMLInputElement>("f-show-branding").checked = state.show_branding !== false;
@@ -158,6 +158,7 @@ function syncInputsFromState(): void {
   document.querySelectorAll<HTMLButtonElement>("[data-lang-opt]").forEach((b) => {
     b.classList.toggle("active", b.dataset.langOpt === cleanLang);
   });
+  syncAdviceEditor(cleanLang);
 
   renderParseWarnings();
   renderOptionsEditor();
@@ -358,13 +359,73 @@ function clearSources() {
   el("raw-drawer").classList.add("hidden");
 }
 
+function syncAdviceEditor(lang: DocLang): void {
+  adviceEditLang = lang;
+  document.querySelectorAll<HTMLButtonElement>("[data-advice-lang]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.adviceLang === lang);
+  });
+  const ta = el<HTMLTextAreaElement>("f-advisor-note");
+  if (!ta) return;
+  ta.value = lang === "bm" ? state.advisor_note_bm || "" : state.advisor_note || "";
+  ta.placeholder =
+    lang === "bm"
+      ? "Optional Bahasa Melayu advice (falls back to EN if empty)"
+      : "Optional advisor recommendation (EN)";
+}
+
+function setDecodeProgress(
+  mode: "hidden" | "indeterminate" | "determinate",
+  percent = 0,
+  statusText?: string,
+): void {
+  const wrap = el("decode-progress-wrap");
+  const bar = el("decode-progress-bar");
+  const status = el("decode-status");
+  if (statusText !== undefined && status) status.textContent = statusText;
+  if (!wrap || !bar) return;
+  if (mode === "hidden") {
+    wrap.classList.add("hidden");
+    bar.classList.remove("is-indeterminate");
+    bar.style.width = "0%";
+    wrap.setAttribute("aria-valuenow", "0");
+    return;
+  }
+  wrap.classList.remove("hidden");
+  if (mode === "indeterminate") {
+    bar.classList.add("is-indeterminate");
+    bar.style.width = "38%";
+    wrap.removeAttribute("aria-valuenow");
+  } else {
+    const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+    bar.classList.remove("is-indeterminate");
+    bar.style.width = `${clamped}%`;
+    wrap.setAttribute("aria-valuenow", String(clamped));
+  }
+}
+
 async function handleFiles(fileList: FileList | null) {
   if (!fileList?.length) return;
   const version = ++importVersion;
-  const status = el("decode-status");
-  status.textContent = "Reading quotations with PDF Oxide…";
+  const files = Array.from(fileList);
+  setDecodeProgress("indeterminate", 15, "Loading PDF engine...");
   try {
-    const newQuotes = await parseFilesWithUnlock(Array.from(fileList), askForPasswords);
+    const newQuotes = await parseFilesWithUnlock(files, askForPasswords, (evt) => {
+      if (version !== importVersion) return;
+      if (evt.stage === "engine") {
+        setDecodeProgress("indeterminate", 15, "Loading PDF engine...");
+      } else if (evt.stage === "file") {
+        const pct = Math.round(((evt.current - 0.5) / Math.max(1, evt.total)) * 80) + 10;
+        setDecodeProgress(
+          "determinate",
+          pct,
+          `Decoding PDF ${evt.current} of ${evt.total} (${evt.filename || "PDF"})...`,
+        );
+      } else if (evt.stage === "unlock") {
+        setDecodeProgress("determinate", 88, "Waiting for password unlock...");
+      }
+    });
+    if (version !== importVersion) return;
+    setDecodeProgress("determinate", 95, "Building comparison matrix...");
     const result = importQuotes(newQuotes, state, uploadMode === "append" ? loadedParsedQuotes : []);
     if (version !== importVersion) return;
     loadedParsedQuotes = result.quotes;
@@ -372,10 +433,16 @@ async function handleFiles(fileList: FileList | null) {
     state = result.proposal;
     sortQuotations(result.quotes).forEach((q, i) => sources.set(state.options[i], q));
   } catch (error) {
-    if (version === importVersion)
-      status.textContent = "Proposal unchanged. " + (error instanceof Error ? error.message : String(error));
+    if (version === importVersion) {
+      setDecodeProgress(
+        "hidden",
+        0,
+        "Proposal unchanged. " + (error instanceof Error ? error.message : String(error)),
+      );
+    }
     return;
   }
+  setDecodeProgress("hidden");
   showSources();
   syncInputsFromState();
 }
@@ -456,8 +523,6 @@ const fieldMap: Array<[string, keyof ProposalState]> = [
   ["f-date", "illustration_date"],
   ["f-slot-en", "meeting_slot_en"],
   ["f-slot-bm", "meeting_slot_bm"],
-  ["f-advisor-note", "advisor_note"],
-  ["f-advisor-note-bm", "advisor_note_bm"],
   ["f-campaign-en", "campaign_banner"],
   ["f-campaign-bm", "campaign_banner_bm"],
   ["f-advisor-name", "advisor_name"],
@@ -479,10 +544,6 @@ fieldMap.forEach(([id, key]) => {
       state.plan_theme = val as PlanThemeId;
     } else {
       (state as unknown as Record<string, string>)[key] = val;
-    }
-    if (key === "advisor_note" || key === "advisor_note_bm") {
-      state.concept_frame_key = "";
-      el<HTMLSelectElement>("f-concept-frame").value = "";
     }
     if (key === "advisor_name" || key === "agency_phone" || key === "agency_address") {
       syncBrandingToActiveProfile();
@@ -531,10 +592,40 @@ el<HTMLSelectElement>("f-concept-frame").addEventListener("change", () => {
   if (k && CONCEPT_FRAMES[k]) {
     state.advisor_note = CONCEPT_FRAMES[k].en;
     state.advisor_note_bm = CONCEPT_FRAMES[k].bm;
-    el<HTMLTextAreaElement>("f-advisor-note").value = state.advisor_note;
-    el<HTMLTextAreaElement>("f-advisor-note-bm").value = state.advisor_note_bm;
+    syncAdviceEditor(adviceEditLang);
     renderPreview();
   }
+});
+
+el<HTMLTextAreaElement>("f-advisor-note").addEventListener("input", () => {
+  const val = el<HTMLTextAreaElement>("f-advisor-note").value;
+  if (adviceEditLang === "bm") {
+    state.advisor_note_bm = val;
+  } else {
+    state.advisor_note = val;
+  }
+  state.concept_frame_key = "";
+  el<HTMLSelectElement>("f-concept-frame").value = "";
+  renderPreview();
+});
+
+document.querySelectorAll<HTMLButtonElement>("[data-advice-lang]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const nextLang: DocLang = btn.dataset.adviceLang === "bm" ? "bm" : "en";
+    syncAdviceEditor(nextLang);
+  });
+});
+
+el("btn-clear-advice").addEventListener("click", () => {
+  if (adviceEditLang === "bm") {
+    state.advisor_note_bm = "";
+  } else {
+    state.advisor_note = "";
+  }
+  state.concept_frame_key = "";
+  el<HTMLSelectElement>("f-concept-frame").value = "";
+  el<HTMLTextAreaElement>("f-advisor-note").value = "";
+  renderPreview();
 });
 
 // Options Editor Events
@@ -825,6 +916,26 @@ el("btn-add-custom").addEventListener("click", () => {
   renderCustomFieldsEditor();
 });
 
+function addPresetCustomNote(label: string, value: string): void {
+  state.custom_fields = state.custom_fields || [];
+  const exists = state.custom_fields.some((f) => f.label.trim().toLowerCase() === label.toLowerCase());
+  if (exists) return;
+  state.custom_fields.push({ label, value });
+  renderCustomFieldsEditor();
+  renderPreview();
+}
+
+el("btn-note-early-ci").addEventListener("click", () => {
+  addPresetCustomNote("Early CI Cap", "Severity 25% up to RM50,000 | Severity 50% up to RM100,000");
+});
+
+el("btn-note-accel-ci").addEventListener("click", () => {
+  addPresetCustomNote(
+    "Accelerated CI Notice",
+    "Claims under an accelerating CI rider reduce the Basic Death/TPD Sum Covered.",
+  );
+});
+
 // Toolbar, Language, Layout, Zoom
 function setDocLang(lang: string): void {
   const clean: DocLang = String(lang || "en").toLowerCase() === "bm" ? "bm" : "en";
@@ -832,6 +943,7 @@ function setDocLang(lang: string): void {
   document.querySelectorAll<HTMLButtonElement>("[data-lang-opt]").forEach((b) => {
     b.classList.toggle("active", b.dataset.langOpt === clean);
   });
+  syncAdviceEditor(clean);
   const feedbackEl = el("cv-years-feedback");
   if (feedbackEl && feedbackEl.textContent) {
     const v = validateCashValueYearsInput(el<HTMLInputElement>("f-cv-years").value, state.options || [], clean);
@@ -1384,9 +1496,106 @@ el("btn-guest-session").addEventListener("click", async () => {
   profilesDialog.close();
 });
 
+// What's New / Patch Notes Modal
+function formatInlineMarkdown(raw: string): string {
+  return escHtml(raw)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+}
+
+function renderChangelogMarkdown(md: string): string {
+  const lines = md.replace(/\r\n/g, "\n").split("\n");
+  const out: string[] = [];
+  let inList = false;
+  let inSubList = false;
+
+  const closeLists = () => {
+    if (inSubList) {
+      out.push("</ul>");
+      inSubList = false;
+    }
+    if (inList) {
+      out.push("</ul>");
+      inList = false;
+    }
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      closeLists();
+      continue;
+    }
+    if (/^---+$/.test(trimmed)) {
+      closeLists();
+      out.push("<hr />");
+      continue;
+    }
+    if (trimmed.startsWith("### ")) {
+      closeLists();
+      out.push(`<h3>${formatInlineMarkdown(trimmed.slice(4))}</h3>`);
+      continue;
+    }
+    if (trimmed.startsWith("## ")) {
+      closeLists();
+      out.push(`<h2>${formatInlineMarkdown(trimmed.slice(3))}</h2>`);
+      continue;
+    }
+    if (trimmed.startsWith("# ")) {
+      closeLists();
+      out.push(`<h1>${formatInlineMarkdown(trimmed.slice(2))}</h1>`);
+      continue;
+    }
+    const subMatch = line.match(/^\s{2,}-\s+(.*)$/);
+    if (subMatch) {
+      if (!inList) {
+        out.push("<ul>");
+        inList = true;
+      }
+      if (!inSubList) {
+        out.push("<ul>");
+        inSubList = true;
+      }
+      out.push(`<li>${formatInlineMarkdown(subMatch[1])}</li>`);
+      continue;
+    }
+    if (trimmed.startsWith("- ")) {
+      if (inSubList) {
+        out.push("</ul>");
+        inSubList = false;
+      }
+      if (!inList) {
+        out.push("<ul>");
+        inList = true;
+      }
+      out.push(`<li>${formatInlineMarkdown(trimmed.slice(2))}</li>`);
+      continue;
+    }
+    closeLists();
+    out.push(`<p>${formatInlineMarkdown(trimmed)}</p>`);
+  }
+  closeLists();
+  return out.join("\n");
+}
+
+const changelogDialog = el<HTMLDialogElement>("changelog-dialog");
+function openChangelogModal(): void {
+  el("more-menu").removeAttribute("open");
+  const body = el("changelog-body");
+  if (body && !body.innerHTML.trim()) {
+    body.innerHTML = renderChangelogMarkdown(changelogRaw);
+  }
+  changelogDialog.showModal();
+}
+el("btn-open-changelog").addEventListener("click", openChangelogModal);
+el("more-version-label").addEventListener("click", openChangelogModal);
+el("btn-close-changelog").addEventListener("click", () => changelogDialog.close());
+el("btn-close-changelog-x").addEventListener("click", () => changelogDialog.close());
+
 // Init (with IndexedDB per-profile auto-restore & Shared PC guard)
 async function boot(): Promise<void> {
-  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.1.2";
+  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.1.3";
   const footerVer = el("editor-version-footer");
   if (footerVer) footerVer.textContent = `JPOS Studio · v${appVer} · Offline & PDPA-Safe`;
   const moreVer = el("more-version-label");

@@ -56,11 +56,12 @@
               </div>
               <div class="more-divider"></div>
               <button type="button" id="btn-open-help" class="more-item">? Help &amp; Quick Tour</button>
+              <button type="button" id="btn-open-changelog" class="more-item">What's New (Patch Notes)</button>
               <button type="button" id="btn-share-docx" class="more-item">Share Word (.docx) via iPad / OS</button>
               <button type="button" id="btn-load-sample" class="more-item">Load Sample (3-Option Evo)</button>
               <button type="button" id="btn-reset-all" class="more-item more-danger">Reset All...</button>
               <div class="more-divider"></div>
-              <div id="more-version-label" class="more-version">JPOS Studio</div>
+              <button type="button" id="more-version-label" class="more-version more-version-btn" title="Open Patch Notes">JPOS Studio</button>
             </div>
           </details>
         </div>
@@ -99,6 +100,9 @@
             <input type="file" id="pdf-input" accept=".pdf,application/pdf" multiple class="hidden" />
           </div>
           <div id="file-chips" class="file-chips"></div>
+          <div id="decode-progress-wrap" class="decode-progress-wrap hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div id="decode-progress-bar" class="decode-progress-bar"></div>
+          </div>
           <div id="decode-status" class="status-msg">Ready. Drop 1 to 5 MPOS PDFs (powered by PDF Oxide WASM, 100% local &amp; private).</div>
           <div id="parse-warnings" class="parse-warnings"></div>
           <details id="raw-drawer" class="raw-drawer hidden">
@@ -292,6 +296,10 @@
             </div>
             <button type="button" id="btn-add-custom" class="btn btn-sm" onclick="event.stopPropagation()">+ Add Note</button>
           </summary>
+          <div class="note-presets-bar">
+            <button type="button" id="btn-note-early-ci" class="btn btn-sm">+ Early CI Cap</button>
+            <button type="button" id="btn-note-accel-ci" class="btn btn-sm">+ Accelerated CI Note</button>
+          </div>
           <div id="custom-fields-list" style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;"></div>
           <div class="form-grid">
             <div class="field full">
@@ -313,12 +321,17 @@
               </select>
             </div>
             <div class="field full">
-              <label for="f-advisor-note">Best Advice (EN - Optional on PDF/Word)</label>
-              <textarea id="f-advisor-note"></textarea>
-            </div>
-            <div class="field full">
-              <label for="f-advisor-note-bm">Best Advice (BM - Optional, falls back to EN if empty)</label>
-              <textarea id="f-advisor-note-bm" placeholder="Optional Bahasa Melayu advice"></textarea>
+              <div class="advice-label-bar">
+                <label for="f-advisor-note">Best Advice (Optional on PDF/Word)</label>
+                <div class="advice-label-actions">
+                  <div class="segmented segmented-xs" aria-label="Best Advice language">
+                    <button type="button" class="seg-btn active" id="btn-advice-en" data-advice-lang="en">EN</button>
+                    <button type="button" class="seg-btn" id="btn-advice-bm" data-advice-lang="bm">BM</button>
+                  </div>
+                  <button type="button" id="btn-clear-advice" class="btn btn-sm">Clear</button>
+                </div>
+              </div>
+              <textarea id="f-advisor-note" class="advice-textarea" rows="5" placeholder="Optional advisor recommendation (EN)"></textarea>
             </div>
             <div class="field">
               <label for="f-campaign-en">Campaign Strip (EN)</label>
@@ -622,6 +635,21 @@
     </div>
     <div class="dlg-actions" style="margin-top:14px;">
       <button type="button" id="btn-close-help" class="btn btn-primary">Got it, let's build!</button>
+    </div>
+  </dialog>
+
+  <!-- What's New / Patch Notes Modal (<dialog>) -->
+  <dialog id="changelog-dialog" class="jpos-dialog jpos-dialog-lg">
+    <div class="dlg-head">
+      <div>
+        <div class="sec-kicker">RELEASE HISTORY</div>
+        <h3 class="sec-title">What's New in JPOS Studio</h3>
+      </div>
+      <button type="button" id="btn-close-changelog-x" class="btn btn-sm">Close</button>
+    </div>
+    <div id="changelog-body" class="changelog-body"></div>
+    <div class="dlg-actions" style="margin-top:14px;">
+      <button type="button" id="btn-close-changelog" class="btn btn-primary">Close</button>
     </div>
   </dialog>
 

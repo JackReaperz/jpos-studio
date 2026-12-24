@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { unzipSync, strFromU8 } from "fflate";
 import { parse } from "valibot";
@@ -23,11 +25,12 @@ import {
 import {
   CONCEPT_FRAMES,
   translateCustomLabel,
+  translateCustomValue,
   translateMetaValue,
   translateOptionLabel,
   translateRowLabel,
 } from "../src/language";
-import { wordBlob } from "../src/docx-exporter";
+import { buildDocxHtml, buildDocxStylesheet, wordBlob } from "../src/docx-exporter";
 import type { PdfTextItem } from "../src/pdf-engine";
 import type { ParsedQuotation, ProposalState } from "../src/types";
 
@@ -542,5 +545,74 @@ describe("v4.1.2 Fix 5: Complete EN / BM Translation & Best Advice Switching", (
     });
     expect(validated.show_prepared_by).toBe(false);
     expect(validated.advisor_note_bm).toBe("Nasihat BM khas");
+  });
+});
+
+describe("v4.1.3 Regressions: Word Export, CI Note BM Translation & Changelog", () => {
+  it("gives .feat-col explicit light text color and uses table layout for header, client bar, banner, and pillars in Word export", async () => {
+    const state = makeBaseState({ plan_theme: "shield", orientation: "portrait" });
+    const theme = resolvePlanTheme(state);
+    const css = buildDocxStylesheet(state);
+    const html = buildDocxHtml(state);
+
+    expect(css).toContain(`.feat-col {text-align:left;font-weight:bold;background-color:${theme.featBg};color:${theme.featText}}`);
+    expect(css).toContain(`.sheet-plan-banner {background-color:${theme.bannerBg};color:${theme.bannerText}`);
+    expect(html).toContain('<table class="docx-brand-table">');
+    expect(html).toContain('<table class="docx-client-table">');
+    expect(html).toContain('<table class="docx-banner-table">');
+    expect(html).toContain('<table class="docx-pillars-table">');
+
+    const blob = await wordBlob(state);
+    const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+    const xml = strFromU8(files["word/document.xml"]);
+    expect(xml).toContain("Wealth Distribution Hibah");
+    expect(xml).toContain("Child Education");
+    expect(xml).not.toContain("\u2014");
+  });
+
+  it("translates Early CI Cap and Accelerated CI Notice labels and standard values cleanly in BM", () => {
+    expect(translateCustomLabel("Early CI Cap", "bm")).toBe("Had Penyakit Kritikal Awal");
+    expect(
+      translateCustomValue("Severity 25% up to RM50,000 | Severity 50% up to RM100,000", "bm"),
+    ).toBe("Tahap 25% sehingga RM50,000 | Tahap 50% sehingga RM100,000");
+
+    expect(translateCustomLabel("Accelerated CI Notice", "bm")).toBe("Nota Penyakit Kritikal Dipercepat");
+    expect(
+      translateCustomValue("Claims under an accelerating CI rider reduce the Basic Death/TPD Sum Covered.", "bm"),
+    ).toBe("Tuntutan di bawah rider CI dipercepat akan mengurangkan Jumlah Perlindungan Asas Kematian/HUPK.");
+
+    const bmHtml = buildSummarySheetHtml(
+      makeBaseState({
+        doc_lang: "bm",
+        custom_fields: [
+          {
+            label: "Early CI Cap",
+            value: "Severity 25% up to RM50,000 | Severity 50% up to RM100,000",
+          },
+          {
+            label: "Accelerated CI Notice",
+            value: "Claims under an accelerating CI rider reduce the Basic Death/TPD Sum Covered.",
+          },
+        ],
+      }),
+    );
+    expect(bmHtml).toContain("Had Penyakit Kritikal Awal");
+    expect(bmHtml).toContain("Tahap 25% sehingga RM50,000 | Tahap 50% sehingga RM100,000");
+    expect(bmHtml).toContain("Nota Penyakit Kritikal Dipercepat");
+    expect(bmHtml).toContain(
+      "Tuntutan di bawah rider CI dipercepat akan mengurangkan Jumlah Perlindungan Asas Kematian/HUPK.",
+    );
+    expect(bmHtml).not.toContain("\u2014");
+  });
+
+  it("includes v4.1.3 and full historical patch notes in CHANGELOG.md with zero em dashes", () => {
+    const changelog = readFileSync(resolve(process.cwd(), "CHANGELOG.md"), "utf-8");
+    expect(changelog).toContain("v4.1.3");
+    expect(changelog).toContain("v4.1.2");
+    expect(changelog).toContain("v4.1.1");
+    expect(changelog).toContain("v4.1.0");
+    expect(changelog).toContain("v4.0.0");
+    expect(changelog).toContain("v1.0.0");
+    expect(changelog).not.toContain("\u2014");
   });
 });

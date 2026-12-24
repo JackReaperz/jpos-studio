@@ -143,6 +143,14 @@ const EXACT_ROW_LABELS_BM: Record<string, string> = {
 
 const EXACT_CUSTOM_LABELS_BM: Record<string, string> = {
   "early ci cap": "Had Penyakit Kritikal Awal",
+  "accelerated ci notice": "Nota Penyakit Kritikal Dipercepat",
+};
+
+const EXACT_CUSTOM_VALUES_BM: Record<string, string> = {
+  "severity 25% up to rm50,000 | severity 50% up to rm100,000":
+    "Tahap 25% sehingga RM50,000 | Tahap 50% sehingga RM100,000",
+  "claims under an accelerating ci rider reduce the basic death/tpd sum covered.":
+    "Tuntutan di bawah rider CI dipercepat akan mengurangkan Jumlah Perlindungan Asas Kematian/HUPK.",
 };
 
 export function translateRowLabel(label: string, lang: DocLang): string {
@@ -236,4 +244,12 @@ export function translateCustomLabel(label: string, lang: DocLang): string {
   const s = String(label || "").trim();
   if (lang !== "bm" || !s) return s;
   return EXACT_CUSTOM_LABELS_BM[s.toLowerCase()] || s;
+}
+
+export function translateCustomValue(value: string, lang: DocLang): string {
+  const s = String(value || "").trim();
+  if (lang !== "bm" || !s) return s;
+  const normalized = s.toLowerCase().replace(/\s+/g, " ");
+  if (EXACT_CUSTOM_VALUES_BM[normalized]) return EXACT_CUSTOM_VALUES_BM[normalized];
+  return translateCommonPhrase(s, lang);
 }

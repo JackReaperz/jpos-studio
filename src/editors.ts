@@ -48,15 +48,18 @@ export function matrixEditor(host: HTMLElement, state: Proposal) {
       const deductible = /deductible|deduktibel|co-?takaful/i.test(row.label);
       return html`<div class="mx-card">
         <div class="mx-card-top">
-          <span class="mx-drag-handle" title="Drag row">⋮⋮</span>
-          <input
-            class="mx-sec-input"
-            list="mx-section-list"
-            placeholder="Section"
-            data-mx-row=${i}
-            data-mx-key="section"
-            .value=${live(row.section)}
-          />
+          <div class="mx-card-meta-row">
+            <span class="mx-drag-handle" title="Drag row">⋮⋮</span>
+            <input
+              class="mx-sec-input"
+              list="mx-section-list"
+              placeholder="Section"
+              data-mx-row=${i}
+              data-mx-key="section"
+              .value=${live(row.section)}
+            />
+            <button class="btn btn-sm btn-danger mx-del-btn" data-del-mx=${i} title="Remove row">×</button>
+          </div>
           <input
             class="mx-benefit-input"
             placeholder="Benefit / Feature Name"
@@ -64,7 +67,6 @@ export function matrixEditor(host: HTMLElement, state: Proposal) {
             data-mx-key="label"
             .value=${live(row.label)}
           />
-          <button class="btn btn-sm btn-danger" data-del-mx=${i} title="Remove row">×</button>
         </div>
         <div class="mx-card-vals">
           ${state.options.map((opt, j) => {

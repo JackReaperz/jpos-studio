@@ -3,6 +3,7 @@ import {
   translate,
   translateCommonPhrase,
   translateCustomLabel,
+  translateCustomValue,
   translateMetaValue,
   translateOptionLabel,
   translateRowLabel,
@@ -579,7 +580,8 @@ export function visibleProposal(state: ProposalState): ProposalState {
   };
 }
 
-export function buildSummarySheetHtml(state: ProposalState): string {
+export function buildSummarySheetHtml(state: ProposalState, opts?: { forWord?: boolean }): string {
+  const forWord = Boolean(opts?.forWord);
   state = visibleProposal(state);
   const terms = getTerminology(state.product_line);
   const isMulti = isMultiPlanState(state);
@@ -662,7 +664,10 @@ export function buildSummarySheetHtml(state: ProposalState): string {
   const customHtml =
     customFields.length > 0
       ? `<div class="sheet-notes-strip">${customFields
-          .map((f) => `<span><strong>${esc(translateCustomLabel(f.label, lang))}:</strong> ${esc(f.value)}</span>`)
+          .map(
+            (f) =>
+              `<span><strong>${esc(translateCustomLabel(f.label, lang))}:</strong> ${esc(translateCustomValue(f.value, lang))}</span>`,
+          )
           .join("  |  ")}</div>`
       : "";
 
@@ -679,9 +684,14 @@ export function buildSummarySheetHtml(state: ProposalState): string {
 
   const pillarsHtml =
     state.show_pillars !== false
-      ? `<div class="sheet-pillars-strip">${ADVISORY_PILLARS.map(
-          (p) => `<div class="pillar-pill" style="background:${p.bg};border-color:${p.border};">${esc(p.label)}</div>`,
-        ).join("")}</div>`
+      ? forWord
+        ? `<table class="docx-pillars-table"><tr>${ADVISORY_PILLARS.map(
+            (p) =>
+              `<td class="pillar-pill" style="background-color:${p.bg};border:1pt solid ${p.border};color:#0F172A;">${esc(p.label)}</td>`,
+          ).join("")}</tr></table>`
+        : `<div class="sheet-pillars-strip">${ADVISORY_PILLARS.map(
+            (p) => `<div class="pillar-pill" style="background:${p.bg};border-color:${p.border};">${esc(p.label)}</div>`,
+          ).join("")}</div>`
       : "";
 
   const showBrand = state.show_branding !== false;
@@ -692,7 +702,16 @@ export function buildSummarySheetHtml(state: ProposalState): string {
 
   const brandStripHtml =
     showBrand && (geSrc || ilSrc)
-      ? `<div class="sheet-brand-strip">
+      ? forWord
+        ? `<table class="docx-brand-table"><tr>
+            <td class="docx-brand-ge">${geSrc ? `<img class="brand-ge-img" src="${esc(geSrc)}" alt="Great Eastern" />` : esc(terms.operator)}</td>
+            <td class="docx-brand-il">${ilSrc ? `<img class="brand-il-img" src="${esc(ilSrc)}" alt="Icon Legacy" />` : "Icon Legacy"}</td>
+            <td class="docx-brand-contact">
+              <div class="bc-tel">${esc(contactLine)}</div>
+              <div class="bc-addr">${esc(agAddr)}</div>
+            </td>
+          </tr></table>`
+        : `<div class="sheet-brand-strip">
           <div class="brand-ge-slot">${geSrc ? `<img class="brand-ge-img" src="${esc(geSrc)}" alt="Great Eastern" />` : esc(terms.operator)}</div>
           <div class="brand-il-slot">${ilSrc ? `<img class="brand-il-img" src="${esc(ilSrc)}" alt="Icon Legacy" />` : "Icon Legacy"}</div>
           <div class="brand-contact-slot">
@@ -737,21 +756,35 @@ export function buildSummarySheetHtml(state: ProposalState): string {
     ? comparisonHeading
     : `${state.plan_name || (isBm ? "Perlindungan Peribadi" : "Personal Protection")} - ${isBm ? "PERBANDINGAN PELAN" : "SIDE-BY-SIDE COMPARISON"}`;
 
+  const clientBarHtml = forWord
+    ? `<table class="docx-client-table"><tr>
+        <td class="docx-client-left"><span class="scb-name">${esc(state.client_name || "-")}</span>${profileBits.length ? ` | <span class="scb-meta">${profileBits.join(" | ")}</span>` : ""}</td>
+        <td class="docx-client-right">${metaBits.join(" | ")}</td>
+      </tr></table>`
+    : `<div class="sheet-client-bar">
+        <div class="scb-left">
+          <span class="scb-name" data-qe="client_name">${esc(state.client_name || "-")}</span>
+          ${profileBits.length ? `<span class="scb-sep">|</span><span class="scb-meta">${profileBits.join("  |  ")}</span>` : ""}
+        </div>
+        <div class="scb-right">${metaBits.join("  |  ")}</div>
+      </div>`;
+
+  const planBannerHtml = forWord
+    ? `<table class="docx-banner-table"><tr><td class="sheet-plan-banner" style="background-color:${theme.bannerBg};color:${theme.bannerText};">
+        <div class="spb-title">${esc(planHeadline.toUpperCase())}</div>
+        <div class="spb-sub">ICON LEGACY  |  ${esc(terms.operator.toUpperCase())}</div>
+      </td></tr></table>`
+    : `<div class="sheet-plan-banner">
+        <div class="spb-title" data-qe="plan_name">${esc(planHeadline.toUpperCase())}</div>
+        <div class="spb-sub">ICON LEGACY  |  ${esc(terms.operator.toUpperCase())}</div>
+      </div>`;
+
   return `
     <div class="proposal-sheet theme-${esc(theme.id)} ${isLandscape ? "is-landscape" : "is-portrait"} cols-${Math.max(1, options.length)}" style="${themeVars}">
       <div class="sheet-top">
         ${brandStripHtml}
-        <div class="sheet-client-bar">
-          <div class="scb-left">
-            <span class="scb-name" data-qe="client_name">${esc(state.client_name || "-")}</span>
-            ${profileBits.length ? `<span class="scb-sep">|</span><span class="scb-meta">${profileBits.join("  |  ")}</span>` : ""}
-          </div>
-          <div class="scb-right">${metaBits.join("  |  ")}</div>
-        </div>
-        <div class="sheet-plan-banner">
-          <div class="spb-title" data-qe="plan_name">${esc(planHeadline.toUpperCase())}</div>
-          <div class="spb-sub">ICON LEGACY  |  ${esc(terms.operator.toUpperCase())}</div>
-        </div>
+        ${clientBarHtml}
+        ${planBannerHtml}
 
         <table class="matrix-table">
           <thead>

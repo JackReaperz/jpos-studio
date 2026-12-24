@@ -42,6 +42,13 @@ export async function tryUnlock(item: LockedItem, password: string): Promise<boo
   }
 }
 
+export interface ParseProgressEvent {
+  stage: "engine" | "file" | "unlock";
+  current: number;
+  total: number;
+  filename?: string;
+}
+
 /**
  * Parses up to five PDFs. Open files go straight through, locked files first try the
  * session passwords, and anything still locked is handed to ONE dialog via `askUser`.
@@ -50,10 +57,13 @@ export async function tryUnlock(item: LockedItem, password: string): Promise<boo
 export async function parseFilesWithUnlock(
   files: File[],
   askUser: (items: LockedItem[], hasOpenQuotes: boolean) => Promise<boolean>,
+  onProgress?: (event: ParseProgressEvent) => void,
 ): Promise<ParsedQuotation[]> {
   const slots: Array<ParsedQuotation | undefined> = new Array(files.length);
   const locked: LockedItem[] = [];
+  onProgress?.({ stage: "engine", current: 0, total: files.length });
   for (const [index, file] of files.entries()) {
+    onProgress?.({ stage: "file", current: index + 1, total: files.length, filename: file.name });
     if (!/\.pdf$/i.test(file.name)) throw fail(file.name, "Expected a PDF");
     const buf = await file.arrayBuffer();
     try {
@@ -70,6 +80,7 @@ export async function parseFilesWithUnlock(
     }
   }
   if (locked.length) {
+    onProgress?.({ stage: "unlock", current: files.length, total: files.length });
     const hasOpenQuotes = slots.some(Boolean);
     if (!(await askUser(locked, hasOpenQuotes))) throw Error("Import cancelled. Proposal unchanged.");
     for (const item of locked) if (item.status === "unlocked") slots[item.index] = item.quote;
