@@ -1,5 +1,23 @@
 # JPOS Studio - Patch Notes
 
+## Patch v4.1.5 (2026-12-24) - "Word Match, Larger Poster & 2-Date WhatsApp Close"
+
+### New & Improved
+- **Enlarged Offline WhatsApp PNG Preview + Lightbox**: Stacked the WhatsApp PNG tab vertically so the poster renders large and crisp at ~700px-960px wide, with an `Expand Preview` / click-to-zoom lightbox right above the Nano Banana brief.
+- **Editable WhatsApp Pitches + 2-Date Appointment Close Builder**: Replaced the old EN/BM slot text inputs with a compact 2-option date/time/location builder (`DD/MM/YYYY`, quick-fill chips for `Zoom`, `Google Meet`, `Coffee`, `Office`, and 3 localized EN/BM closing styles). Both EN and BM pitch boxes are now directly editable textareas with `Reset` buttons.
+- **Stacked Step 5 Custom Notes Cards**: Custom notes (`Early CI Cap`, `Accelerated CI Note`, and `+ Add Note`) now stack cleanly into a full-width title bar on top and a 3-row resizable textarea below so long notes never clip.
+- **Full EN / BM Sync in Step 4 Editor & Suffixes**: Toggling `EN | BM` now translates Step 4 section headers, benefit labels, option column names (`PILIHAN A`, `PILIHAN B`), and `/mo` -> `/bln`, `/yr` -> `/thn` suffixes (including `Balancer` rows) across the editor, preview, PDF, Word, Poster, and WhatsApp pitches.
+
+### Bug Fixes
+- **Matched Word (`.docx`) Letterhead, Header Prices & Included Cells to Live Preview**: Preserved exact PNG logo aspect ratios, cleaned up option header `/mo` and `/bln` spacing, and rendered `✓ Included` / `✓ Termasuk` on a clean cell background instead of flooding the whole cell green.
+  - *Dev Note*: Hardcoded logo dimensions stretched the PNG aspect ratio, tight paragraph spacing cramped `/mo` runs, and green cell shading on `Included` diverged from the clean badge style in the live preview.
+- **Translated BM Option Tier Names in WhatsApp Pitches**: `Core`, `Balanced`, `Enhanced`, and `Max Shield` now translate cleanly to `Teras`, `Seimbang`, `Dipertingkat`, and `Perlindungan Maksimum` in BM WhatsApp messages.
+
+### Coming Next
+- **v4.2 Universal Parser & Keyword Detection**: Automatic detection for new and unlisted Great Eastern plans, plus smart warning strips (such as Accelerated CI and Juvenile Lien).
+
+---
+
 ## Patch v4.1.4 (2026-12-24) - "Word Grid Lock, Draft Recovery & Storytelling"
 
 ### New & Improved

@@ -385,16 +385,19 @@
           </div>
 
           <div id="tab-poster" class="hidden">
-            <div class="bento-2">
+            <div class="poster-stack">
               <div class="prompt-box">
-                <div class="sec-head" style="margin-bottom:6px;">
+                <div class="sec-head" style="margin-bottom:8px;">
                   <div>
                     <div class="sec-kicker">OFFLINE POSTER</div>
                     <h3 class="sec-title">WhatsApp PNG</h3>
                   </div>
-                  <button type="button" id="btn-export-png" class="btn btn-primary btn-sm">Download PNG</button>
+                  <div style="display:flex; gap:6px;">
+                    <button type="button" id="btn-expand-poster" class="btn btn-sm">Expand Preview</button>
+                    <button type="button" id="btn-export-png" class="btn btn-primary btn-sm">Download PNG</button>
+                  </div>
                 </div>
-                <div id="poster-preview"></div>
+                <div id="poster-preview" class="poster-preview-stage" title="Click to expand preview"></div>
               </div>
 
               <div class="prompt-box">
@@ -421,43 +424,74 @@
               <button type="button" class="pitch-tpl-btn" data-pitch-tpl="warm_reconnect" role="tab" aria-selected="false">4. Warm Reconnect</button>
               <button type="button" class="pitch-tpl-btn" data-pitch-tpl="mini_table" role="tab" aria-selected="false">5. Mini-Table</button>
             </div>
-            <div class="wa-slot-bar">
-              <div class="field">
-                <label for="f-slot-en">Meeting Slot (EN) - Used in Closing Line</label>
-                <input type="text" id="f-slot-en" placeholder="e.g. our chat tomorrow at 3pm" />
-              </div>
-              <div class="field">
-                <label for="f-slot-bm">Meeting Slot (BM) - Digunakan dalam Penutup</label>
-                <input type="text" id="f-slot-bm" placeholder="cth. sesi kita esok jam 3 petang" />
+            <div class="meeting-builder">
+              <div class="sec-kicker" style="margin-bottom:6px;">MEETING &amp; FOLLOW-UP BUILDER (2-OPTION CLOSE)</div>
+              <div class="meeting-builder-grid">
+                <div class="field">
+                  <label for="f-meet-date-1">Option 1 Date</label>
+                  <input type="date" id="f-meet-date-1" />
+                </div>
+                <div class="field">
+                  <label for="f-meet-time-1">Option 1 Time</label>
+                  <input type="time" id="f-meet-time-1" />
+                </div>
+                <div class="field">
+                  <label for="f-meet-date-2">Option 2 Date</label>
+                  <input type="date" id="f-meet-date-2" />
+                </div>
+                <div class="field">
+                  <label for="f-meet-time-2">Option 2 Time</label>
+                  <input type="time" id="f-meet-time-2" />
+                </div>
+                <div class="field meet-loc-field">
+                  <label for="f-meet-location">Location / Platform</label>
+                  <input type="text" id="f-meet-location" placeholder="e.g. Starbucks Wangsa Walk, Zoom, your office" />
+                  <div class="meet-loc-chips">
+                    <button type="button" class="mx-pill-btn" data-meet-loc="Zoom">Zoom</button>
+                    <button type="button" class="mx-pill-btn" data-meet-loc="Google Meet">Google Meet</button>
+                    <button type="button" class="mx-pill-btn" data-meet-loc="Coffee">Coffee</button>
+                    <button type="button" class="mx-pill-btn" data-meet-loc="Office">Office</button>
+                  </div>
+                </div>
+                <div class="field meet-style-field">
+                  <label for="f-meet-close-style">Closing Style</label>
+                  <select id="f-meet-close-style">
+                    <option value="direct">Direct 2-Option Close</option>
+                    <option value="walkthrough">Casual 15-Min Walkthrough</option>
+                    <option value="catchup">Low-Pressure Coffee / Online Catch-Up</option>
+                  </select>
+                </div>
               </div>
             </div>
             <div class="bento-2">
               <div class="pitch-box">
                 <div class="sec-head" style="margin-bottom:4px;">
                   <div>
-                    <div class="sec-kicker">WHATSAPP NUMBER 1</div>
-                    <h3 class="sec-title">English Copy (Natural)</h3>
+                    <div class="sec-kicker">WHATSAPP COPY</div>
+                    <h3 class="sec-title">English Copy (Editable)</h3>
                   </div>
                   <div style="display:flex; gap:6px;">
+                    <button type="button" id="btn-reset-en" class="btn btn-sm">Reset</button>
                     <button type="button" id="btn-share-en" class="btn btn-sm">Share</button>
                     <button type="button" id="btn-copy-en" class="btn btn-sm btn-primary">Copy EN</button>
                   </div>
                 </div>
-                <pre id="pitch-en-pre"></pre>
+                <textarea id="pitch-en-pre" class="pitch-textarea" rows="13" aria-label="English WhatsApp Pitch"></textarea>
               </div>
 
               <div class="pitch-box">
                 <div class="sec-head" style="margin-bottom:4px;">
                   <div>
-                    <div class="sec-kicker">WHATSAPP NUMBER 1</div>
-                    <h3 class="sec-title">Bahasa Melayu Copy (Santai)</h3>
+                    <div class="sec-kicker">WHATSAPP COPY</div>
+                    <h3 class="sec-title">Bahasa Melayu Copy (Editable)</h3>
                   </div>
                   <div style="display:flex; gap:6px;">
+                    <button type="button" id="btn-reset-bm" class="btn btn-sm">Reset</button>
                     <button type="button" id="btn-share-bm" class="btn btn-sm">Share</button>
                     <button type="button" id="btn-copy-bm" class="btn btn-sm btn-primary">Copy BM</button>
                   </div>
                 </div>
-                <pre id="pitch-bm-pre"></pre>
+                <textarea id="pitch-bm-pre" class="pitch-textarea" rows="13" aria-label="Bahasa Melayu WhatsApp Pitch"></textarea>
               </div>
             </div>
           </div>
@@ -665,6 +699,21 @@
     <div class="dlg-actions" style="margin-top:14px;">
       <button type="button" id="btn-close-changelog" class="btn btn-primary">Close</button>
     </div>
+  </dialog>
+
+  <!-- Poster Full-Size Lightbox Modal (<dialog>) -->
+  <dialog id="poster-lightbox-dialog" class="jpos-dialog poster-lightbox-dialog">
+    <div class="dlg-head">
+      <div>
+        <div class="sec-kicker">OFFLINE WHATSAPP PNG</div>
+        <h3 class="sec-title">Full-Size Poster Preview</h3>
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button type="button" id="btn-lightbox-download" class="btn btn-primary btn-sm">Download PNG</button>
+        <button type="button" id="btn-close-poster-lightbox" class="btn btn-sm">Close</button>
+      </div>
+    </div>
+    <div id="poster-lightbox-host" class="poster-lightbox-host"></div>
   </dialog>
 
   <!-- Contextual Floating Quick-Edit Popover (Live Preview Only) -->

@@ -951,6 +951,122 @@ export type PlanArchetype =
   | "universal_life";
 
 export type WhatsAppTemplateId = "followup" | "cold_blast" | "hot_closer" | "warm_reconnect" | "mini_table";
+export type ClosingStyleId = "direct" | "walkthrough" | "catchup";
+
+export interface AppointmentCloseOptions {
+  date1?: string;
+  time1?: string;
+  date2?: string;
+  time2?: string;
+  location?: string;
+  closingStyle?: ClosingStyleId;
+}
+
+const DAYS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const DAYS_BM = ["Ahad", "Isnin", "Selasa", "Rabu", "Khamis", "Jumaat", "Sabtu"] as const;
+
+function formatAppointmentDate(isoDate: string, lang: DocLang): string {
+  const m = String(isoDate || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return "";
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const dt = new Date(year, month - 1, day);
+  if (Number.isNaN(dt.getTime())) return "";
+  const dayName = lang === "bm" ? DAYS_BM[dt.getDay()] : DAYS_EN[dt.getDay()];
+  return `${dayName}, ${m[3]}/${m[2]}/${m[1]}`;
+}
+
+function formatAppointmentTime(hhmm: string, lang: DocLang): string {
+  const m = String(hhmm || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return "";
+  const h24 = Number(m[1]);
+  const mins = m[2];
+  if (!Number.isFinite(h24) || h24 < 0 || h24 > 23) return "";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  if (lang === "bm") {
+    const period = h24 < 12 ? "PG" : h24 < 19 ? "PTG" : "MLM";
+    return `${h12}:${mins} ${period}`;
+  }
+  const period = h24 < 12 ? "AM" : "PM";
+  return `${h12}:${mins} ${period}`;
+}
+
+function formatSlotPhrase(dateStr: string | undefined, timeStr: string | undefined, lang: DocLang): string {
+  const d = formatAppointmentDate(dateStr || "", lang);
+  if (!d) return "";
+  const t = formatAppointmentTime(timeStr || "", lang);
+  if (!t) return d;
+  return lang === "bm" ? `${d} jam ${t}` : `${d} at ${t}`;
+}
+
+export function buildAppointmentClose(meeting: AppointmentCloseOptions | undefined, lang: DocLang): string {
+  const isBm = lang === "bm";
+  const style: ClosingStyleId = meeting?.closingStyle || "direct";
+  const slot1 = formatSlotPhrase(meeting?.date1, meeting?.time1, lang);
+  const slot2 = formatSlotPhrase(meeting?.date2, meeting?.time2, lang);
+  const loc = sanitizeNoEmDash(meeting?.location || "").trim();
+
+  const slots = [slot1, slot2].filter(Boolean);
+  if (slots.length === 2) {
+    const [s1, s2] = slots;
+    if (style === "walkthrough") {
+      if (isBm) {
+        return `Saya ada dua slot kosong untuk terangkan pelan ni dalam 15 minit: ${s1} atau ${s2}${loc ? ` (${loc})` : ""}. Mana satu lebih sesuai, atau anda nak cadangkan masa lain?`;
+      }
+      return `I have two open slots to walk you through this in 15 mins: ${s1} or ${s2}${loc ? ` (${loc})` : ""}. Which one works better, or would you prefer another slot?`;
+    }
+    if (style === "catchup") {
+      if (isBm) {
+        return `Jom kita sembang santai sekejap${loc ? ` di ${loc}` : ""} - ${s1} atau ${s2} okay untuk anda? Tak ada masalah kalau nak pilih masa lain juga.`;
+      }
+      return `Let's do a quick catch-up${loc ? ` at ${loc}` : ""} - does ${s1} or ${s2} fit your schedule? Totally fine if you'd like to pick a different time too.`;
+    }
+    // direct
+    if (isBm) {
+      return `Boleh kita jumpa pada ${s1} atau ${s2}${loc ? ` di ${loc}` : ""}? Kalau kedua-dua masa ni tak sesuai, beritahu saya hari dan masa yang paling senang untuk anda.`;
+    }
+    return `Would you be okay to meet on ${s1} or ${s2}${loc ? `, at ${loc}` : ""}? If neither works, let me know what day and time suits you best.`;
+  }
+
+  if (slots.length === 1) {
+    const [s1] = slots;
+    if (style === "walkthrough") {
+      if (isBm) {
+        return `Saya ada slot kosong 15 minit pada ${s1}${loc ? ` (${loc})` : ""} untuk terangkan pelan ni. Sesuai untuk anda, atau nak cadangkan masa lain?`;
+      }
+      return `I have a 15-min slot open on ${s1}${loc ? ` (${loc})` : ""} to walk you through this. Does that work, or would you prefer another time?`;
+    }
+    if (style === "catchup") {
+      if (isBm) {
+        return `Jom kita sembang santai sekejap${loc ? ` di ${loc}` : ""} pada ${s1}? Tak ada masalah kalau nak pilih hari dan masa lain juga.`;
+      }
+      return `Let's do a quick catch-up${loc ? ` at ${loc}` : ""} on ${s1}? Totally fine if you'd like to pick a different day and time too.`;
+    }
+    if (isBm) {
+      return `Boleh kita jumpa pada ${s1}${loc ? ` di ${loc}` : ""}? Kalau masa ni tak sesuai, beritahu saya hari dan masa yang paling senang untuk anda.`;
+    }
+    return `Would you be okay to meet on ${s1}${loc ? `, at ${loc}` : ""}? If that doesn't work, let me know what day and time suits you best.`;
+  }
+
+  // Fallback when neither date is filled
+  if (style === "walkthrough") {
+    if (isBm) {
+      return `Beritahu saya bila anda ada 15 minit terluang${loc ? ` (${loc})` : ""} untuk saya terangkan pilihan yang paling sesuai untuk anda.`;
+    }
+    return `Let me know when you have 15 mins free${loc ? ` (${loc})` : ""} so I can walk you through the best option for you.`;
+  }
+  if (style === "catchup") {
+    if (isBm) {
+      return `Bila anda senang untuk sembang santai sekejap${loc ? ` di ${loc}` : ""}? Beritahu hari dan masa yang paling selesa untuk anda.`;
+    }
+    return `Whenever you're free for a quick catch-up${loc ? ` at ${loc}` : ""}, let me know what day and time suits you best.`;
+  }
+  if (isBm) {
+    return `Tengok santai-santai dulu ya, nanti beritahu hari dan masa yang paling senang untuk kita sembang${loc ? ` di ${loc}` : ""}.`;
+  }
+  return `Have a quick glance when you're free and let me know what day and time suits you best to chat${loc ? ` at ${loc}` : ""}!`;
+}
 
 export const WHATSAPP_PITCH_TEMPLATES: ReadonlyArray<{ id: WhatsAppTemplateId; label: string }> = [
   { id: "followup", label: "1. Warm Follow-Up" },
@@ -1278,7 +1394,11 @@ function detectGapPitch(state: ProposalState, options: OptionItem[]): { en: stri
   return { en: "", bm: "" };
 }
 
-export function buildWhatsAppPitches(rawState: ProposalState, templateId: WhatsAppTemplateId = "followup") {
+export function buildWhatsAppPitches(
+  rawState: ProposalState,
+  templateId: WhatsAppTemplateId = "followup",
+  meeting?: AppointmentCloseOptions,
+) {
   const state = visibleProposal(rawState);
   const terms = getTerminology(state.product_line);
   const rawName = sanitizeNoEmDash(state.client_name || "").trim();
@@ -1286,8 +1406,8 @@ export function buildWhatsAppPitches(rawState: ProposalState, templateId: WhatsA
   const clientNameBm = rawName || "anda";
   const planName = sanitizeNoEmDash(state.plan_name || "Protection");
   const options = state.options;
-  const slotEn = sanitizeNoEmDash(state.meeting_slot_en || "our upcoming chat");
-  const slotBm = sanitizeNoEmDash(state.meeting_slot_bm || "sesi kita nanti");
+  const closeEn = buildAppointmentClose(meeting, "en");
+  const closeBm = buildAppointmentClose(meeting, "bm");
   const contactEn = formatAdvisorContact(state, "en");
   const contactBm = formatAdvisorContact(state, "bm");
   const promo = detectPromotion(state);
@@ -1295,9 +1415,10 @@ export function buildWhatsAppPitches(rawState: ProposalState, templateId: WhatsA
   const focusIdx = recIdx >= 0 ? recIdx : 0;
   const focusOpt = options[focusIdx];
   const focusLabelEn = focusOpt ? sanitizeNoEmDash(focusOpt.label || "Option A") : "Option A";
-  const focusLabelBm = focusLabelEn.replace(/^Option\b/i, "Pilihan");
+  const focusLabelBm = sanitizeNoEmDash(translateOptionLabel(focusLabelEn, "bm"));
   const focusMo = focusOpt ? fmtRm(focusOpt.monthly_myr) : "-";
-  const focusCover = focusOpt ? coverageText(state, focusIdx) : "-";
+  const focusCoverEn = focusOpt ? coverageText(state, focusIdx) : "-";
+  const focusCoverBm = translateCommonPhrase(focusCoverEn, "bm");
   const highlightsEn = extractStoryHighlights(state, "en");
   const highlightsBm = extractStoryHighlights(state, "bm");
 
@@ -1306,9 +1427,10 @@ export function buildWhatsAppPitches(rawState: ProposalState, templateId: WhatsA
     return `- ${sanitizeNoEmDash(opt.label || "Option")}${tag}: ${coverageText(state, idx)} ${terms.coverLabel} | ${fmtRm(opt.monthly_myr)}/mo`;
   });
   const linesBm = options.map((opt, idx) => {
-    const lbl = sanitizeNoEmDash(opt.label || `Pilihan ${idx + 1}`).replace(/^Option\b/i, "Pilihan");
+    const lbl = sanitizeNoEmDash(translateOptionLabel(opt.label || `Pilihan ${idx + 1}`, "bm"));
     const tag = opt.recommended ? " (" + translate("bm")("pick") + ")" : "";
-    return `- ${lbl}${tag}: Perlindungan ${coverageText(state, idx)} | ${fmtRm(opt.monthly_myr)}/bln`;
+    const covBm = translateCommonPhrase(coverageText(state, idx), "bm");
+    return `- ${lbl}${tag}: Perlindungan ${covBm} | ${fmtRm(opt.monthly_myr)}/bln`;
   });
 
   const gapCallout = detectGapPitch(state, options);
@@ -1348,30 +1470,30 @@ export function buildWhatsAppPitches(rawState: ProposalState, templateId: WhatsA
   } else if (templateId === "hot_closer") {
     en = sanitizeNoEmDash(
       `Hey ${clientName}, following up on your ${planName} plan!\n\n` +
-        `Based on what you shared, ${focusLabelEn} (${focusMo}/mo · ${focusCover} ${terms.coverLabel}) gives the strongest balance of protection without stretching your monthly budget.` +
+        `Based on what you shared, ${focusLabelEn} (${focusMo}/mo · ${focusCoverEn} ${terms.coverLabel}) gives the strongest balance of protection without stretching your monthly budget.` +
         gapCallout.en +
         promoEn +
-        `\n\nIf you're happy with ${focusLabelEn}, we can lock in your illustration during ${slotEn} (takes about 10 minutes). Shall we proceed?\n${contactEn} (Subject to underwriting & official PDS.)`,
+        `\n\n${closeEn}\n${contactEn} (Subject to underwriting & official PDS.)`,
     );
     bm = sanitizeNoEmDash(
       `Hai ${clientNameBm}, susulan untuk pelan ${planName} anda!\n\n` +
-        `Ikut keperluan yang kita bincang, ${focusLabelBm} (${focusMo}/bln · Perlindungan ${focusCover}) paling seimbang dan selesa untuk bajet bulanan anda.` +
+        `Ikut keperluan yang kita bincang, ${focusLabelBm} (${focusMo}/bln · Perlindungan ${focusCoverBm}) paling seimbang dan selesa untuk bajet bulanan anda.` +
         gapCallout.bm +
         promoBm +
-        `\n\nJika anda selesa dengan ${focusLabelBm}, kita boleh sahkan permohonan semasa ${slotBm} (ambil masa lebih kurang 10 minit). Boleh kita teruskan?\n${contactBm} (Tertakluk kepada pengunderaitan & PDS rasmi.)`,
+        `\n\n${closeBm}\n${contactBm} (Tertakluk kepada pengunderaitan & PDS rasmi.)`,
     );
   } else if (templateId === "warm_reconnect") {
     en = sanitizeNoEmDash(
       `Hey ${clientName}! Hope work and family have been going well.\n\n` +
-        `Just doing a quick check-in since benefits and medical limits have updated recently. I refreshed a 1-page ${planName} review (${focusMo}/mo · ${focusCover} ${terms.coverLabel}) so you can see where your protection stands today.` +
+        `Just doing a quick check-in since benefits and medical limits have updated recently. I refreshed a 1-page ${planName} review (${focusMo}/mo · ${focusCoverEn} ${terms.coverLabel}) so you can see where your protection stands today.` +
         promoEn +
-        `\n\nNo rush at all - let me know if you'd like to spend 5 minutes reviewing it during ${slotEn}.\n${contactEn} (Subject to underwriting & official PDS.)`,
+        `\n\n${closeEn}\n${contactEn} (Subject to underwriting & official PDS.)`,
     );
     bm = sanitizeNoEmDash(
       `Hai ${clientNameBm}! Harap semuanya berjalan lancar bersama keluarga dan kerja.\n\n` +
-        `Saya singgah bertanya khabar sebab had perubatan dan manfaat pelan ada beberapa kemas kini baharu. Saya dah sediakan semakan ringkas ${planName} (${focusMo}/bln · Perlindungan ${focusCover}) untuk rujukan anda.` +
+        `Saya singgah bertanya khabar sebab had perubatan dan manfaat pelan ada beberapa kemas kini baharu. Saya dah sediakan semakan ringkas ${planName} (${focusMo}/bln · Perlindungan ${focusCoverBm}) untuk rujukan anda.` +
         promoBm +
-        `\n\nTiada paksaan - beritahu saya bila senang untuk semak 5 minit semasa ${slotBm}.\n${contactBm} (Tertakluk kepada pengunderaitan & PDS rasmi.)`,
+        `\n\n${closeBm}\n${contactBm} (Tertakluk kepada pengunderaitan & PDS rasmi.)`,
     );
   } else if (templateId === "mini_table") {
     const keyRows = getResolvedMatrixRows(state, options)
@@ -1389,7 +1511,7 @@ export function buildWhatsAppPitches(rawState: ProposalState, templateId: WhatsA
       return `*${sanitizeNoEmDash(opt.label || `Option ${idx + 1}`)}${star}*\n  * ${terms.costEn}: ${fmtRm(opt.monthly_myr)}/mo (${fmtRm(opt.annual_myr)}/yr)\n  * ${terms.coverLabel}: ${coverageText(state, idx)}${details ? "\n" + details : ""}`;
     });
     const blocksBm = options.map((opt, idx) => {
-      const lbl = sanitizeNoEmDash(opt.label || `Pilihan ${idx + 1}`).replace(/^Option\b/i, "Pilihan");
+      const lbl = sanitizeNoEmDash(translateOptionLabel(opt.label || `Pilihan ${idx + 1}`, "bm"));
       const star = opt.recommended ? " [CADANGAN]" : "";
       const details = keyRows
         .map((r) => {
@@ -1400,7 +1522,7 @@ export function buildWhatsAppPitches(rawState: ProposalState, templateId: WhatsA
         })
         .filter(Boolean)
         .join("\n");
-      return `*${lbl}${star}*\n  * ${terms.costBm}: ${fmtRm(opt.monthly_myr)}/bln (${fmtRm(opt.annual_myr)}/thn)\n  * Perlindungan: ${coverageText(state, idx)}${details ? "\n" + details : ""}`;
+      return `*${lbl}${star}*\n  * ${terms.costBm}: ${fmtRm(opt.monthly_myr)}/bln (${fmtRm(opt.annual_myr)}/thn)\n  * Perlindungan: ${translateCommonPhrase(coverageText(state, idx), "bm")}${details ? "\n" + details : ""}`;
     });
 
     en = sanitizeNoEmDash(
@@ -1408,14 +1530,14 @@ export function buildWhatsAppPitches(rawState: ProposalState, templateId: WhatsA
         (rawName ? `Prepared for: ${rawName}\n\n` : "\n") +
         blocksEn.join("\n\n") +
         promoEn +
-        `\n\n${contactEn} · Subject to underwriting & official PDS.`,
+        `\n\n${closeEn}\n${contactEn} · Subject to underwriting & official PDS.`,
     );
     bm = sanitizeNoEmDash(
       `*${planName.toUpperCase()} - PERBANDINGAN RINGKAS*\n` +
         (rawName ? `Untuk: ${rawName}\n\n` : "\n") +
         blocksBm.join("\n\n") +
         promoBm +
-        `\n\n${contactBm} · Tertakluk kepada pengunderaitan & PDS rasmi.`,
+        `\n\n${closeBm}\n${contactBm} · Tertakluk kepada pengunderaitan & PDS rasmi.`,
     );
   } else {
     // Default: Warm Proposal Follow-Up
@@ -1424,7 +1546,7 @@ export function buildWhatsAppPitches(rawState: ProposalState, templateId: WhatsA
         linesEn.join("\n") +
         gapCallout.en +
         promoEn +
-        `\n\nSending the 1-page summary right after this. Have a quick glance before ${slotEn} and let me know which monthly range feels most comfortable! (Subject to underwriting & official PDS.)`,
+        `\n\nSending the 1-page summary right after this. ${closeEn} (Subject to underwriting & official PDS.)`,
     );
 
     bm = sanitizeNoEmDash(
@@ -1432,7 +1554,7 @@ export function buildWhatsAppPitches(rawState: ProposalState, templateId: WhatsA
         linesBm.join("\n") +
         gapCallout.bm +
         promoBm +
-        `\n\nSaya hantar ringkasan 1 muka surat lepas ni ya. Tengok santai-santai sebelum ${slotBm}, nanti beritahu anggaran bulanan mana yang paling selesa! (Tertakluk kepada pengunderaitan & PDS rasmi.)`,
+        `\n\nSaya hantar ringkasan 1 muka surat lepas ni ya. ${closeBm} (Tertakluk kepada pengunderaitan & PDS rasmi.)`,
     );
   }
 

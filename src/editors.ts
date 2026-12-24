@@ -1,6 +1,12 @@
 import { html, render, nothing } from "lit";
 import { live } from "lit/directives/live.js";
-import type { ProposalState as Proposal, OptionItem as Option } from "./types";
+import {
+  translateMatrixValue,
+  translateOptionLabel,
+  translateRowLabel,
+  translateSectionLabel,
+} from "./language";
+import type { DocLang, ProposalState as Proposal, OptionItem as Option } from "./types";
 
 export function optionsEditor(host: HTMLElement, options: Option[]) {
   render(
@@ -42,10 +48,14 @@ export function optionsEditor(host: HTMLElement, options: Option[]) {
 }
 
 export function matrixEditor(host: HTMLElement, state: Proposal) {
+  const lang: DocLang = state.doc_lang === "bm" ? "bm" : "en";
+  const isBm = lang === "bm";
   render(
     state.matrix_rows.map((row, i) => {
       const waiver = /waiver|pengecualian|provider/i.test(row.label);
       const deductible = /deductible|deduktibel|co-?takaful/i.test(row.label);
+      const displaySec = isBm ? translateSectionLabel(row.section, lang) : row.section;
+      const displayLabel = isBm ? translateRowLabel(row.label, lang) : row.label;
       return html`<div class="mx-card">
         <div class="mx-card-top">
           <div class="mx-card-meta-row">
@@ -53,19 +63,19 @@ export function matrixEditor(host: HTMLElement, state: Proposal) {
             <input
               class="mx-sec-input"
               list="mx-section-list"
-              placeholder="Section"
+              placeholder=${isBm ? "Bahagian" : "Section"}
               data-mx-row=${i}
               data-mx-key="section"
-              .value=${live(row.section)}
+              .value=${live(displaySec)}
             />
             <button class="btn btn-sm btn-danger mx-del-btn" data-del-mx=${i} title="Remove row">×</button>
           </div>
           <input
             class="mx-benefit-input"
-            placeholder="Benefit / Feature Name"
+            placeholder=${isBm ? "Nama Manfaat / Ciri" : "Benefit / Feature Name"}
             data-mx-row=${i}
             data-mx-key="label"
-            .value=${live(row.label)}
+            .value=${live(displayLabel)}
           />
         </div>
         <div class="mx-card-vals">
@@ -73,21 +83,30 @@ export function matrixEditor(host: HTMLElement, state: Proposal) {
             const amount = opt.riders?.find((r) =>
               /\bt\s*p(?:ci|p)\b|\bil\s*pdd\b|provider|waiver|payor/i.test(r.name),
             )?.sum_covered_myr;
-            const choices = [
-              ["Included", "Included"],
-              ["Not Inc.", "Not Included"],
-              ["N/A", "N/A"],
-            ];
+            const choices = isBm
+              ? [
+                  ["Termasuk", "Included"],
+                  ["Tdk Tmsk", "Not Included"],
+                  ["N/A", "N/A"],
+                ]
+              : [
+                  ["Included", "Included"],
+                  ["Not Inc.", "Not Included"],
+                  ["N/A", "N/A"],
+                ];
             if (amount) choices.push(["RM Amt", "RM" + amount.toLocaleString("en-MY") + "/yr"]);
+            const optShort = translateOptionLabel(opt.label.split(" - ")[0], lang);
+            const rawVal = (row.values[j] ?? "").replaceAll("\n", " | ");
+            const displayVal = isBm ? translateMatrixValue(rawVal, lang) : rawVal;
             return html`<div class="mx-val-box">
-              <span class="mx-val-lbl">${opt.label.split(" - ")[0]}</span>
+              <span class="mx-val-lbl">${optShort}</span>
               <input
                 class="mx-val-input"
                 list=${deductible ? "mx-deductible-list" : nothing}
-                placeholder=${deductible ? "e.g. RM500 / cert year" : "Not specified"}
+                placeholder=${deductible ? "e.g. RM500 / cert year" : isBm ? "Tidak dinyatakan" : "Not specified"}
                 data-mx-row=${i}
                 data-mx-col=${j}
-                .value=${live((row.values[j] ?? "").replaceAll("\n", " | "))}
+                .value=${live(displayVal)}
               />
               ${
                 waiver
@@ -113,10 +132,25 @@ export function notesEditor(host: HTMLElement, fields: Proposal["custom_fields"]
   render(
     fields.map(
       (field, i) =>
-        html`<div class="custom-field">
-          <input placeholder="Label" data-cf=${i} data-key="label" .value=${live(field.label)} />
-          <input placeholder="Value" data-cf=${i} data-key="value" .value=${live(field.value)} />
-          <button class="btn btn-sm btn-danger" data-del-cf=${i}>×</button>
+        html`<div class="custom-note-card">
+          <div class="custom-note-head">
+            <input
+              class="custom-note-title"
+              placeholder="Note Title (e.g. Early CI Cap)"
+              data-cf=${i}
+              data-key="label"
+              .value=${live(field.label)}
+            />
+            <button type="button" class="btn btn-sm btn-danger" data-del-cf=${i} title="Remove note">×</button>
+          </div>
+          <textarea
+            class="custom-note-body"
+            rows="3"
+            placeholder="Note details..."
+            data-cf=${i}
+            data-key="value"
+            .value=${live(field.value)}
+          ></textarea>
         </div>`,
     ),
     host,

@@ -207,6 +207,12 @@ export function translateMetaValue(val: string, lang: DocLang): string {
   return translateCommonPhrase(s, lang);
 }
 
+export function translateSectionLabel(section: string, lang: DocLang): string {
+  const s = String(section || "Protection & Benefits").trim();
+  if (lang !== "bm") return s;
+  return translate(lang)("sections." + s.toUpperCase().replaceAll(".", "_"), { defaultValue: s });
+}
+
 export function translateCommonPhrase(val: string, lang: DocLang): string {
   const s = String(val || "").trim();
   if (lang !== "bm" || !s) return s;
@@ -217,14 +223,28 @@ export function translateCommonPhrase(val: string, lang: DocLang): string {
   out = out.replace(/\bTo\s+Age\s+(\d+)\s*\((?:Auto-)?Extend\s+to\s+(\d+)\)/gi, "Sehingga Umur $1 (Lanjutan ke $2)");
   out = out.replace(/\bAge\s+(\d+)\s*\(Auto-Extend\s+(\d+)\)/gi, "Umur $1 (Lanjutan Auto $2)");
   out = out.replace(/\bUp\s+to\s+Age\s+(\d+)\b/gi, "Sehingga Umur $1");
-  out = out.replace(/^(\d+)\s+Years?$/i, "$1 Tahun");
   out = out.replace(/\b(\d+)\s+Years?\s+Term\b/gi, "Tempoh $1 Tahun");
+  out = out.replace(/\b(\d+)\s+Years?\b/gi, "$1 Tahun");
   out = out.replace(/\bZero\s+Deductible\b/gi, "Tiada Deduktibel");
   out = out.replace(/\bCertificate\s+Year\b/gi, "Tahun Sijil");
   out = out.replace(/\bPolicy\s+Year\b/gi, "Tahun Polisi");
   out = out.replace(/\bNo\s+Lifetime\s+Limit\b/gi, "Tiada Had Seumur Hidup");
+  out = out.replace(/\bNot\s+Included\b/gi, "Tidak Termasuk");
+  out = out.replace(/\bIncluded\b/gi, "Termasuk");
   out = out.replace(/\/Day\b/gi, "/Hari");
+  out = out.replace(/\/mo\b/gi, "/bln");
+  out = out.replace(/\/yr\b/gi, "/thn");
+  out = out.replace(/\/year\b/gi, "/tahun");
   return out;
+}
+
+export function translateMatrixValue(val: string, lang: DocLang): string {
+  const s = String(val || "");
+  if (lang !== "bm" || !s.trim()) return s;
+  return s
+    .split("\n")
+    .map((line) => translateCommonPhrase(line, lang))
+    .join("\n");
 }
 
 export function translateOptionLabel(label: string, lang: DocLang): string {

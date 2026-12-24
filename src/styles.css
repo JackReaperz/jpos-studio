@@ -575,6 +575,116 @@ body.wide-preview .editor-pane {
   .wa-slot-bar { grid-template-columns: 1fr; }
 }
 
+.poster-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.poster-preview-stage {
+  max-width: 780px;
+  margin: 0 auto;
+  cursor: zoom-in;
+}
+body.orient-landscape .poster-preview-stage {
+  max-width: 960px;
+}
+.poster-lightbox-dialog {
+  width: min(1040px, calc(100vw - 28px));
+  max-height: 92vh;
+}
+.poster-lightbox-host {
+  max-width: 960px;
+  margin: 0 auto;
+  container-type: inline-size;
+}
+.meeting-builder {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  background: var(--surface-solid);
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+}
+.meeting-builder-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.meet-loc-field,
+.meet-style-field {
+  grid-column: span 2;
+}
+.meet-loc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+@media (max-width: 860px) {
+  .meeting-builder-grid { grid-template-columns: 1fr 1fr; }
+  .meet-loc-field, .meet-style-field { grid-column: 1 / -1; }
+}
+.pitch-textarea {
+  width: 100%;
+  min-height: 270px;
+  margin: 8px 0 0;
+  resize: vertical;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.58;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 8px;
+  padding: 12px 14px;
+  outline: none;
+}
+.pitch-textarea:focus {
+  border-color: var(--teal);
+}
+.custom-note-card {
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface-solid);
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.custom-note-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.custom-note-title {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 6px;
+  padding: 6px 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  outline: none;
+}
+.custom-note-body {
+  width: 100%;
+  min-height: 70px;
+  resize: vertical;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 6px;
+  padding: 6px 9px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  outline: none;
+}
+.custom-note-title:focus,
+.custom-note-body:focus {
+  border-color: var(--teal);
+}
+
 /* Bento Layouts inside Poster & Pitches Tabs */
 .bento-2 {
   display: grid;

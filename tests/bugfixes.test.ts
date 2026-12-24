@@ -15,6 +15,7 @@ import {
   validateCashValueYearsInput,
 } from "../src/mpos-parser";
 import {
+  buildAppointmentClose,
   buildNanoBananaPrompt,
   buildSummarySheetHtml,
   buildWhatsAppPitches,
@@ -29,11 +30,14 @@ import {
 } from "../src/proposal-renderer";
 import {
   CONCEPT_FRAMES,
+  translateCommonPhrase,
   translateCustomLabel,
   translateCustomValue,
+  translateMatrixValue,
   translateMetaValue,
   translateOptionLabel,
   translateRowLabel,
+  translateSectionLabel,
 } from "../src/language";
 import { buildDocxHtml, buildDocxStylesheet, wordBlob } from "../src/docx-exporter";
 import type { PdfTextItem } from "../src/pdf-engine";
@@ -612,6 +616,7 @@ describe("v4.1.3 Regressions: Word Export, CI Note BM Translation & Changelog", 
 
   it("includes v4.1.3 and full historical patch notes in CHANGELOG.md with zero em dashes", () => {
     const changelog = readFileSync(resolve(process.cwd(), "CHANGELOG.md"), "utf-8");
+    expect(changelog).toContain("v4.1.5");
     expect(changelog).toContain("v4.1.4");
     expect(changelog).toContain("v4.1.3");
     expect(changelog).toContain("v4.1.2");
@@ -768,5 +773,83 @@ describe("v4.1.4 Regressions: DOCX Fixed Grid, Draft Recovery, Nano Banana & 5 W
     expect(nameless.bm).toContain("Salam sejahtera,");
     expect(nameless.en).not.toContain("\u2014");
     expect(nameless.bm).not.toContain("\u2014");
+  });
+});
+
+describe("v4.1.5 Regressions: DOCX Polish, 2-Date Appointment Close & Full BM Sync", () => {
+  it("keeps fixed tblLayout, >=1200 gridCol widths, clean /mo and /bln price runs, and clean Included cell shading in DOCX", async () => {
+    for (const doc_lang of ["en", "bm"] as const) {
+      const state = makeBaseState({ doc_lang });
+      const blob = await wordBlob(state);
+      const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+      const xml = strFromU8(files["word/document.xml"]);
+
+      expect(xml).toMatch(/<w:tblLayout[^>]*w:type="fixed"/);
+      const widths = Array.from(xml.matchAll(/<w:gridCol[^>]*w:w="(\d+)"/g), (m) => Number(m[1]));
+      expect(widths.length).toBeGreaterThan(0);
+      for (const w of widths) expect(w).toBeGreaterThanOrEqual(1200);
+
+      // No duplicate/malformed /mo or /bln runs
+      expect(xml).not.toMatch(/\/mo\s*\/mo|\/bln\s*\/bln/i);
+      expect(xml).toContain(doc_lang === "bm" ? "/bln" : "/mo");
+      expect(xml).toContain(doc_lang === "bm" ? "✓ Termasuk" : "✓ Included");
+      expect(xml).not.toContain("\u2014");
+    }
+  });
+
+  it("generates accurate EN & BM appointment closes for 2 dates + location, 1 date only, and 0 dates fallback", () => {
+    const twoDates = {
+      date1: "2026-12-28",
+      time1: "15:00",
+      date2: "2026-12-29",
+      time2: "10:30",
+      location: "Starbucks Wangsa Walk",
+      closingStyle: "direct" as const,
+    };
+    const en2 = buildAppointmentClose(twoDates, "en");
+    const bm2 = buildAppointmentClose(twoDates, "bm");
+    expect(en2).toContain("28/12/2026 at 3:00 PM");
+    expect(en2).toContain("29/12/2026 at 10:30 AM");
+    expect(en2).toContain("at Starbucks Wangsa Walk");
+    expect(bm2).toContain("28/12/2026 jam 3:00 PTG");
+    expect(bm2).toContain("29/12/2026 jam 10:30 PG");
+    expect(bm2).toContain("di Starbucks Wangsa Walk");
+    expect(en2).not.toContain("\u2014");
+    expect(bm2).not.toContain("\u2014");
+
+    const oneDateNoLoc = { date1: "2026-12-28", time1: "15:00", closingStyle: "walkthrough" as const };
+    const en1 = buildAppointmentClose(oneDateNoLoc, "en");
+    const bm1 = buildAppointmentClose(oneDateNoLoc, "bm");
+    expect(en1).toContain("28/12/2026 at 3:00 PM");
+    expect(en1).not.toContain("()");
+    expect(en1).not.toContain(", at ");
+    expect(bm1).toContain("28/12/2026 jam 3:00 PTG");
+    expect(bm1).not.toContain("()");
+    expect(en1).not.toContain("\u2014");
+    expect(bm1).not.toContain("\u2014");
+
+    const zeroDates = { closingStyle: "catchup" as const };
+    const en0 = buildAppointmentClose(zeroDates, "en");
+    const bm0 = buildAppointmentClose(zeroDates, "bm");
+    expect(en0.length).toBeGreaterThan(20);
+    expect(bm0.length).toBeGreaterThan(20);
+    expect(en0).not.toContain("\u2014");
+    expect(bm0).not.toContain("\u2014");
+  });
+
+  it("translates /mo, /yr, Included, Years, Step 4 section/row labels, and BM WhatsApp option tiers", () => {
+    expect(translateCommonPhrase("RM265.05/mo", "bm")).toBe("RM265.05/bln");
+    expect(translateCommonPhrase("RM3,000/yr", "bm")).toBe("RM3,000/thn");
+    expect(translateCommonPhrase("Included", "bm")).toBe("Termasuk");
+    expect(translateCommonPhrase("20 Years (Up to Age 25)", "bm")).toBe("20 Tahun (Sehingga Umur 25)");
+    expect(translateMatrixValue("RM265.05/mo\nIncluded", "bm")).toBe("RM265.05/bln\nTermasuk");
+    expect(translateSectionLabel("Protection & Benefits", "bm")).toBe("PERLINDUNGAN & MANFAAT");
+    expect(translateRowLabel("Accidental Death - Malaysia", "bm")).toBe("Kematian Akibat Kemalangan - Malaysia");
+
+    const bmPitch = buildWhatsAppPitches(makeBaseState(), "followup").bm;
+    expect(bmPitch).toContain("Pilihan A - Teras");
+    expect(bmPitch).toContain("Pilihan B - Seimbang");
+    expect(bmPitch).toContain("Pilihan C - Perlindungan Maksimum");
+    expect(bmPitch).not.toContain("\u2014");
   });
 });

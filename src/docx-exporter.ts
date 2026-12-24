@@ -55,6 +55,33 @@ function hex(color: string, fallback = "000000"): string {
   return /^[0-9a-fA-F]{6}$/.test(clean) ? clean.toUpperCase() : fallback;
 }
 
+function readPngSize(bytes: Uint8Array): { width: number; height: number } | null {
+  if (bytes.length < 24) return null;
+  if (bytes[0] !== 0x89 || bytes[1] !== 0x50 || bytes[2] !== 0x4e || bytes[3] !== 0x47) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const width = view.getUint32(16, false);
+  const height = view.getUint32(20, false);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
+function fitLogoDimensions(
+  bytes: Uint8Array,
+  targetHeight: number,
+  maxWidth: number,
+  fallbackWidth: number,
+): { width: number; height: number } {
+  const natural = readPngSize(bytes);
+  if (!natural) return { width: fallbackWidth, height: targetHeight };
+  const ratio = natural.width / natural.height;
+  let height = targetHeight;
+  let width = Math.round(height * ratio);
+  if (width > maxWidth) {
+    width = maxWidth;
+    height = Math.max(16, Math.round(width / ratio));
+  }
+  return { width, height };
+}
+
 function decodeDataUrl(dataUrl: string): { bytes: Uint8Array; type: "png" | "jpg" } | null {
   const match = String(dataUrl || "").match(/^data:image\/(png|jpeg|jpg);base64,(.+)$/i);
   if (!match) return null;
@@ -146,7 +173,7 @@ function formatCellValue(rawVal: unknown, lang: DocLang): { text: string; muted?
   if (!s || s === "-") return { text: "-", muted: true };
   if (isGapVal(s)) return { text: isBm ? "Tidak Termasuk" : "Not Included", muted: true };
   if (/^(included|yes|true|termasuk|\u2713)$/i.test(s)) {
-    return { text: isBm ? "Termasuk" : "Included", included: true };
+    return { text: isBm ? "✓ Termasuk" : "✓ Included", included: true };
   }
   return { text: sanitizeNoEmDash(isBm ? translateCommonPhrase(s, lang) : s) };
 }
@@ -238,13 +265,13 @@ export function wordBlob(rawState: Proposal) {
   const contactLine = formatAdvisorContact(state, lang);
 
   if (showBrand && (geSrc || ilSrc)) {
-    const brandWidths = [
-      Math.round(usableWidth * 0.28),
-      Math.round(usableWidth * 0.36),
-      usableWidth - Math.round(usableWidth * 0.28) - Math.round(usableWidth * 0.36),
-    ];
+    const geColW = Math.round(usableWidth * 0.27);
+    const ilColW = Math.round(usableWidth * 0.43);
+    const brandWidths = [geColW, ilColW, usableWidth - geColW - ilColW];
     const geImg = decodeDataUrl(geSrc);
     const ilImg = decodeDataUrl(ilSrc);
+    const geDim = geImg ? fitLogoDimensions(geImg.bytes, landscape ? 40 : 36, landscape ? 185 : 155, 118) : null;
+    const ilDim = ilImg ? fitLogoDimensions(ilImg.bytes, landscape ? 52 : 46, landscape ? 240 : 200, 148) : null;
     const bottomRule = { style: BorderStyle.SINGLE, size: 8, color: "334155" };
     const brandCellBorders = { top: NO_BORDER, left: NO_BORDER, right: NO_BORDER, bottom: bottomRule };
 
@@ -264,8 +291,8 @@ export function wordBlob(rawState: Proposal) {
                 children: [
                   new Paragraph({
                     alignment: AlignmentType.LEFT,
-                    children: geImg
-                      ? [new ImageRun({ data: geImg.bytes, type: geImg.type, transformation: { width: 112, height: 34 } })]
+                    children: geImg && geDim
+                      ? [new ImageRun({ data: geImg.bytes, type: geImg.type, transformation: geDim })]
                       : [new TextRun({ text: terms.operator, font: "Arial", size: 18, bold: true, color: "0F172A" })],
                   }),
                 ],
@@ -278,8 +305,8 @@ export function wordBlob(rawState: Proposal) {
                 children: [
                   new Paragraph({
                     alignment: AlignmentType.CENTER,
-                    children: ilImg
-                      ? [new ImageRun({ data: ilImg.bytes, type: ilImg.type, transformation: { width: 128, height: 42 } })]
+                    children: ilImg && ilDim
+                      ? [new ImageRun({ data: ilImg.bytes, type: ilImg.type, transformation: ilDim })]
                       : [new TextRun({ text: "ICON LEGACY", font: "Arial", size: 18, bold: true, color: "0F172A" })],
                   }),
                 ],
@@ -292,13 +319,13 @@ export function wordBlob(rawState: Proposal) {
                 children: [
                   new Paragraph({
                     alignment: AlignmentType.RIGHT,
-                    spacing: { before: 0, after: 20 },
+                    spacing: { before: 0, after: 24 },
                     children: [new TextRun({ text: contactLine, font: "Arial", size: 15, bold: true, color: "0F172A" })],
                   }),
                   new Paragraph({
                     alignment: AlignmentType.RIGHT,
                     spacing: { before: 0, after: 0 },
-                    children: [new TextRun({ text: sanitizeNoEmDash(agAddr), font: "Arial", size: 13, color: "334155" })],
+                    children: [new TextRun({ text: sanitizeNoEmDash(agAddr), font: "Arial", size: 13, color: "1E293B" })],
                   }),
                 ],
               }),
@@ -557,12 +584,12 @@ export function wordBlob(rawState: Proposal) {
     cellParas.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { before: 0, after: 15 },
+        spacing: { before: 24, after: 20, line: 240 },
         children: [
           new TextRun({
             text: `${fmtRm(opt.monthly_myr)}${isBm ? "/bln" : "/mo"}`,
             font: "Arial",
-            size: landscape ? 19 : 20,
+            size: landscape ? 18 : 19,
             bold: true,
             color: hex(colTxt, "FFFFFF"),
           }),
@@ -570,7 +597,7 @@ export function wordBlob(rawState: Proposal) {
       }),
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { before: 0, after: 0 },
+        spacing: { before: 0, after: 0, line: 220 },
         children: [
           new TextRun({
             text: `${fmtRm(opt.annual_myr)}${isBm ? "/thn" : "/yr"}`,
@@ -686,15 +713,13 @@ export function wordBlob(rawState: Proposal) {
       const formatted = formatCellValue(Array.isArray(row.values) ? row.values[idx] : "", lang);
       const fillHex = isKhairat
         ? hex(theme.khairatBg)
-        : formatted.included
-          ? "DCFCE7"
-          : isRec
-            ? hex(theme.rowTint)
-            : "FFFFFF";
+        : isRec
+          ? hex(theme.rowTint)
+          : "FFFFFF";
       const textHex = isKhairat
         ? theme.khairatText
         : formatted.included
-          ? "166534"
+          ? "15803D"
           : formatted.muted
             ? "475569"
             : "0A0A0A";

@@ -27,7 +27,7 @@ test("monthly, annual and projected figures agree with the shipped quotation", (
 test("English and Malay summaries and messages agree on the sample recommendation", () => {
   const pitches = buildWhatsAppPitches(SAMPLE_STATE);
   assert.match(pitches.en, /Option B - Balanced \(my pick\)/);
-  assert.match(pitches.bm, /Pilihan B - Balanced \(cadangan saya\)/);
+  assert.match(pitches.bm, /Pilihan B - Seimbang \(cadangan saya\)/);
   assert.match(buildSummarySheetHtml(SAMPLE_STATE), /Protection &amp; Benefits/);
   assert.match(buildSummarySheetHtml({ ...SAMPLE_STATE, doc_lang: "bm" }), /PERLINDUNGAN &amp; MANFAAT/);
 });

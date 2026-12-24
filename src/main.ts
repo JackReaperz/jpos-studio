@@ -30,6 +30,8 @@ import {
   preparePrintRoot,
   visiblePlan,
   setPlanTitle,
+  type AppointmentCloseOptions,
+  type ClosingStyleId,
   type WhatsAppTemplateId,
 } from "./proposal-renderer";
 import {
@@ -78,6 +80,8 @@ let activeProfileId: string = getActiveProfileId();
 let profilesCache: AgentProfile[] = [];
 let adviceEditLang: DocLang = "en";
 let activePitchTemplate: WhatsAppTemplateId = "followup";
+let pitchEnEdited = false;
+let pitchBmEdited = false;
 let pendingDraft: DraftEntry | null = null;
 let draftAutoSaveArmed = false;
 
@@ -163,8 +167,6 @@ function syncInputsFromState(): void {
   el<HTMLInputElement>("f-pay-term").value = state.payment_term || "";
   el<HTMLInputElement>("f-cov-term").value = state.coverage_term || "";
   el<HTMLInputElement>("f-date").value = state.illustration_date || "";
-  el<HTMLInputElement>("f-slot-en").value = state.meeting_slot_en || "";
-  el<HTMLInputElement>("f-slot-bm").value = state.meeting_slot_bm || "";
   el<HTMLSelectElement>("f-concept-frame").value = state.concept_frame_key || "";
   el<HTMLInputElement>("f-campaign-en").value = state.campaign_banner || "";
   el<HTMLInputElement>("f-campaign-bm").value = state.campaign_banner_bm || "";
@@ -356,6 +358,33 @@ function closePresentMode(): void {
   }
 }
 
+function getMeetingOptions(): AppointmentCloseOptions {
+  return {
+    date1: el<HTMLInputElement>("f-meet-date-1")?.value || "",
+    time1: el<HTMLInputElement>("f-meet-time-1")?.value || "",
+    date2: el<HTMLInputElement>("f-meet-date-2")?.value || "",
+    time2: el<HTMLInputElement>("f-meet-time-2")?.value || "",
+    location: el<HTMLInputElement>("f-meet-location")?.value || "",
+    closingStyle: (el<HTMLSelectElement>("f-meet-close-style")?.value as ClosingStyleId) || "direct",
+  };
+}
+
+function renderWhatsAppPitches(forceResetEn = false, forceResetBm = false): void {
+  const pitches = buildWhatsAppPitches(state, activePitchTemplate, getMeetingOptions());
+  const enTa = el<HTMLTextAreaElement>("pitch-en-pre");
+  const bmTa = el<HTMLTextAreaElement>("pitch-bm-pre");
+  if (enTa && (forceResetEn || !pitchEnEdited)) {
+    enTa.value = pitches.en;
+    enTa.textContent = pitches.en;
+    if (forceResetEn) pitchEnEdited = false;
+  }
+  if (bmTa && (forceResetBm || !pitchBmEdited)) {
+    bmTa.value = pitches.bm;
+    bmTa.textContent = pitches.bm;
+    if (forceResetBm) pitchBmEdited = false;
+  }
+}
+
 function renderPreview(): void {
   const terms = getTerminology(state.product_line);
   el("line-pill").textContent = terms.operator;
@@ -367,10 +396,12 @@ function renderPreview(): void {
 
   el<HTMLTextAreaElement>("nb-prompt-textarea").value = buildNanoBananaPrompt(state);
   renderPoster(el("poster-preview"), state);
+  const lightbox = el<HTMLDialogElement>("poster-lightbox-dialog");
+  if (lightbox?.open) {
+    renderPoster(el("poster-lightbox-host"), state);
+  }
 
-  const pitches = buildWhatsAppPitches(state, activePitchTemplate);
-  el("pitch-en-pre").textContent = pitches.en;
-  el("pitch-bm-pre").textContent = pitches.bm;
+  renderWhatsAppPitches();
 
   scheduleAutoSave();
 }
@@ -551,8 +582,6 @@ const fieldMap: Array<[string, keyof ProposalState]> = [
   ["f-pay-term", "payment_term"],
   ["f-cov-term", "coverage_term"],
   ["f-date", "illustration_date"],
-  ["f-slot-en", "meeting_slot_en"],
-  ["f-slot-bm", "meeting_slot_bm"],
   ["f-campaign-en", "campaign_banner"],
   ["f-campaign-bm", "campaign_banner_bm"],
   ["f-advisor-name", "advisor_name"],
@@ -974,6 +1003,7 @@ function setDocLang(lang: string): void {
     b.classList.toggle("active", b.dataset.langOpt === clean);
   });
   syncAdviceEditor(clean);
+  renderMatrixEditor();
   const feedbackEl = el("cv-years-feedback");
   if (feedbackEl && feedbackEl.textContent) {
     const v = validateCashValueYearsInput(el<HTMLInputElement>("f-cv-years").value, state.options || [], clean);
@@ -1364,26 +1394,58 @@ document.querySelectorAll<HTMLButtonElement>("[data-pitch-tpl]").forEach((btn) =
       b.classList.toggle("active", isActive);
       b.setAttribute("aria-selected", isActive ? "true" : "false");
     });
-    const pitches = buildWhatsAppPitches(state, activePitchTemplate);
-    el("pitch-en-pre").textContent = pitches.en;
-    el("pitch-bm-pre").textContent = pitches.bm;
+    renderWhatsAppPitches(true, true);
   });
 });
+
+for (const id of ["f-meet-date-1", "f-meet-time-1", "f-meet-date-2", "f-meet-time-2", "f-meet-location", "f-meet-close-style"]) {
+  const node = el(id);
+  node?.addEventListener("input", () => renderWhatsAppPitches(true, true));
+  node?.addEventListener("change", () => renderWhatsAppPitches(true, true));
+}
+document.querySelectorAll<HTMLButtonElement>("[data-meet-loc]").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    const locInput = el<HTMLInputElement>("f-meet-location");
+    if (locInput) {
+      locInput.value = chip.dataset.meetLoc || "";
+      renderWhatsAppPitches(true, true);
+    }
+  });
+});
+
+el<HTMLTextAreaElement>("pitch-en-pre").addEventListener("input", () => {
+  pitchEnEdited = true;
+});
+el<HTMLTextAreaElement>("pitch-bm-pre").addEventListener("input", () => {
+  pitchBmEdited = true;
+});
+el("btn-reset-en").addEventListener("click", () => renderWhatsAppPitches(true, false));
+el("btn-reset-bm").addEventListener("click", () => renderWhatsAppPitches(false, true));
+
+const posterLightbox = el<HTMLDialogElement>("poster-lightbox-dialog");
+function openPosterLightbox(): void {
+  renderPoster(el("poster-lightbox-host"), state);
+  if (!posterLightbox.open) posterLightbox.showModal();
+}
+el("btn-expand-poster").addEventListener("click", openPosterLightbox);
+el("poster-preview").addEventListener("click", openPosterLightbox);
+el("btn-close-poster-lightbox").addEventListener("click", () => posterLightbox.close());
+el("btn-lightbox-download").addEventListener("click", () => save("png"));
 
 el("btn-copy-nb-prompt").addEventListener("click", () => {
   copyTextSafe(el<HTMLTextAreaElement>("nb-prompt-textarea").value, el("btn-copy-nb-prompt"), "Copy Prompt");
 });
 el("btn-copy-en").addEventListener("click", () => {
-  copyTextSafe(el("pitch-en-pre").textContent || "", el("btn-copy-en"), "Copy EN");
+  copyTextSafe(el<HTMLTextAreaElement>("pitch-en-pre").value || "", el("btn-copy-en"), "Copy EN");
 });
 el("btn-copy-bm").addEventListener("click", () => {
-  copyTextSafe(el("pitch-bm-pre").textContent || "", el("btn-copy-bm"), "Copy BM");
+  copyTextSafe(el<HTMLTextAreaElement>("pitch-bm-pre").value || "", el("btn-copy-bm"), "Copy BM");
 });
 el("btn-share-en").addEventListener("click", () => {
-  shareTextOrCopy(el("pitch-en-pre").textContent || "", el("btn-share-en"));
+  shareTextOrCopy(el<HTMLTextAreaElement>("pitch-en-pre").value || "", el("btn-share-en"));
 });
 el("btn-share-bm").addEventListener("click", () => {
-  shareTextOrCopy(el("pitch-bm-pre").textContent || "", el("btn-share-bm"));
+  shareTextOrCopy(el<HTMLTextAreaElement>("pitch-bm-pre").value || "", el("btn-share-bm"));
 });
 
 window.addEventListener("resize", () => renderPresentSheet());
@@ -1661,7 +1723,7 @@ el("btn-close-changelog-x").addEventListener("click", () => changelogDialog.clos
 
 // Init (clean refresh + non-intrusive IndexedDB draft recovery)
 async function boot(): Promise<void> {
-  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.1.4";
+  const appVer = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "4.1.5";
   const footerVer = el("editor-version-footer");
   if (footerVer) footerVer.textContent = `JPOS Studio · v${appVer} · Offline & PDPA-Safe`;
   const moreVer = el("more-version-label");
