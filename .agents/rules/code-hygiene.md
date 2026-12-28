@@ -8,6 +8,7 @@
    - `src/product-catalog.ts` (`matchPlanFromCatalog`, `matchRiderFromCatalog`)
 3. **Keep New Modules Small:** Keep every new `src/*.ts` file focused and under 600 lines. Extract new features into dedicated modules instead of expanding `main.ts` or `mpos-parser.ts`.
 4. **Zero Em Dashes:** Never put long em dashes in `src/data/product-catalog.json`, `CHANGELOG.md`, code, or rules; use `-` or `·`.
+5. **Automated PDPA Guard:** `npm run check:hygiene` automatically blocks valid-date Malaysian NRICs across code/docs and personal phone numbers or non-`@example.com` emails in `CHANGELOG.md` and `docs/**/*.md` (use impossible-date fixtures like `000000-00-0000` and zeroed phones like `012-000 0000`).
 
 ## Patch Notes Voice (CHANGELOG.md)
 

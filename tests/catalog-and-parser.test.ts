@@ -375,7 +375,7 @@ describe("v4.2.0 Aho-Corasick KeywordScanner & Auto-Detected Step 5 Notes", () =
   it("detects overlapping multi-keyword rules in a single pass with NRIC redaction and no duplicates", () => {
     const scanner = new KeywordScanner();
     const pages = [
-      "Page 1: Client NRIC 880101-14-5566. Accelerating Critical Illness benefits are deducted from basic sum covered. Severity 25% up to RM50,000 and Early Stage coverage.",
+      "Page 1: Client NRIC 000000-00-0000. Accelerating Critical Illness benefits are deducted from basic sum covered. Severity 25% up to RM50,000 and Early Stage coverage.",
       "Page 2: Juvenile Lien applies for children below age 5. Deductible RM500 per certificate year with Co-Takaful option. Enjoy Cashback Promosi for new signups!",
       "Page 3: Repeated deductible and accelerating mention should not duplicate rules.",
     ];
@@ -393,7 +393,7 @@ describe("v4.2.0 Aho-Corasick KeywordScanner & Auto-Detected Step 5 Notes", () =
     );
     expect(new Set(ids).size).toBe(ids.length);
     for (const d of detections) {
-      expect(d.snippet).not.toContain("880101-14-5566");
+      expect(d.snippet).not.toContain("000000-00-0000");
       expect(d.title_en).not.toContain("\u2014");
       expect(d.title_bm).not.toContain("\u2014");
       expect(d.body_en).not.toContain("\u2014");
@@ -441,7 +441,7 @@ describe("v4.2.0 PDPA-Safe ?debug=1 Layout Inspector", () => {
       client_name: "Ahmad Razak",
       riders: [
         {
-          name: "J89 T LCI - Ahmad Razak 880101-14-5566 012-3456789 ahmad.razak@example.com",
+          name: "J89 T LCI - Ahmad Razak 000000-00-0000 012-3456789 ahmad.razak@example.com",
           sum_covered_myr: 100000,
           monthly_myr: 50,
           annual_myr: 600,
@@ -469,7 +469,7 @@ describe("v4.2.0 PDPA-Safe ?debug=1 Layout Inspector", () => {
     expect(report.files[0].triggeredRuleIds).toContain("accelerated_ci");
 
     expect(serialized).not.toContain("Ahmad Razak");
-    expect(serialized).not.toContain("880101-14-5566");
+    expect(serialized).not.toContain("000000-00-0000");
     expect(serialized).not.toContain("012-3456789");
     expect(serialized).not.toContain("ahmad.razak@example.com");
     expect(serialized).not.toContain("1234567890");
@@ -478,13 +478,24 @@ describe("v4.2.0 PDPA-Safe ?debug=1 Layout Inspector", () => {
     expect(serialized).not.toContain("\u2014");
 
     const scrubbed = scrubPiiText(
-      "Client: Siti Aminah | NRIC 880101-14-5566 | Tel 012-3456789 | siti@mail.com",
+      "Client: Siti Aminah | NRIC 000000-00-0000 | Jammed NRIC000000000000 | Slash 000000/00/0000 | Tel 012-3456789 | siti@mail.com",
       ["Siti Aminah"],
     );
     expect(scrubbed).not.toContain("Siti Aminah");
-    expect(scrubbed).not.toContain("880101-14-5566");
+    expect(scrubbed).not.toContain("000000-00-0000");
+    expect(scrubbed).not.toContain("000000000000");
+    expect(scrubbed).not.toContain("000000/00/0000");
     expect(scrubbed).not.toContain("012-3456789");
     expect(scrubbed).not.toContain("siti@mail.com");
+
+    // Partial client name token (>= 4 chars) is masked without scrubbing insurance stopwords
+    const partialScrubbed = scrubPiiText(
+      "Basic Plan for Razak with Total Benefit Rider",
+      ["Ahmad bin Razak"],
+    );
+    expect(partialScrubbed).not.toContain("Razak");
+    expect(partialScrubbed).toContain("Basic Plan");
+    expect(partialScrubbed).toContain("Total Benefit Rider");
   });
 
   it("auto-capitalizes PDF client names and normalizes ALL-CAPS honorifics", () => {

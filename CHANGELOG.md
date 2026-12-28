@@ -1,5 +1,18 @@
 # JPOS Studio - Patch Notes
 
+## Patch v4.3.1 (2026-12-29) - "PDPA Lockdown Hotfix"
+
+### Fixed
+- **Tighter NRIC Masking Everywhere:** Upgraded local IC scrubbing to catch jammed prefixes (like `NRIC000000000000`), slash separators (`000000/00/0000`), and non-breaking spaces that PDFs sometimes tuck between digits.
+- **Partial Client Names Masked in Debug Reports:** Exporting a redacted layout report now masks individual name words (like a surname appearing alone in a PDF header) without touching normal Takaful terms like `Basic`, `Plan`, or `Rider`.
+
+### Quality of Life
+- **Scrubbed Realistic Examples from Patch Notes:** Replaced realistic-looking IC and phone examples in older patch notes with clearly fake placeholders (`YYMMDD XX XXXX` and `Alex Tan · 012-000 0000`) and softened old technical notes into plain English.
+
+*Under the Hood:* Added an automated PDPA guard to our pre-release hygiene check that refuses to pass if a valid-date Malaysian NRIC, personal mobile number, or real email address ever sneaks into code or documentation.
+
+---
+
 ## Patch v4.3.0 (2026-12-29) - "Smarter Great Eastern Decoding & Complete Medical Tables"
 
 ### New & Improved
@@ -7,7 +20,7 @@
 - **Complete Evo Signature & Evolusi Medical Details:** Comparison tables now display everything clients ask for out of the box - both `RM500 @ TGJ Hospital` and `RM1,000 @ Non-TGJ Hospital` deductibles (while keeping `Zero Deductible` intact), the 20% every-5-years Room & Board escalator with 2x `Max R&B` cap, `No Lifetime Limit` under `Annual Limit`, a dedicated `Outpatient Benefits` row (`5% co-takaful up to RM500/cert yr @ GE Panel Clinics for 12 Specified Illnesses`), and `(Auto Extension Until Age 100)` when coverage matures at Age 80.
 - **Instant Product-Name Column Headers:** Replaced generic `Option A / B / C` auto-labels with crisp product names (`Evo 1`, `Evo 2`, `Chinta`, `Majestik`) so you and your client can tell plans apart at a glance.
 - **Polite Client Names & Honorific-Safe Batch Imports:** Extracted PDF names now auto-capitalize cleanly (`AHMAD BIN RAZAK` -> `Ahmad bin Razak`), honorifics like `MR`, `PUAN`, or `DR` no longer break multi-PDF name matching, and comparing a Takaful quote against a Conventional quote shows a gentle warning instead of blocking your import.
-- **Stronger NRIC Privacy Scrubbing & Clearer PDF Errors:** Expanded local NRIC masking to catch space-separated ICs (`880101 14 5566`) alongside hyphenated and compact formats, and added clear, actionable error messages when a PDF is password-locked, scanned as an image with no selectable text, or unreadable.
+- **Stronger NRIC Privacy Scrubbing & Clearer PDF Errors:** Expanded local NRIC masking to catch space-separated ICs (`YYMMDD XX XXXX`) alongside hyphenated and compact formats, and added clear, actionable error messages when a PDF is password-locked, scanned as an image with no selectable text, or unreadable.
 
 ### Fixed
 - **0-Rider Traditional Plans (`i-Great Inspirasi` & `i-Great Yaqeen`):** Fixed a parsing gap so standalone 0-rider illustrations reliably capture their basic sum covered instead of coming up blank.
@@ -24,8 +37,8 @@
 - **Auto-Update on iPad Resume**: Waking the Home Screen app from the background now quietly checks for new releases and reloads cleanly when idle (or shows a `Tap to Update` banner if you have active edits).
 
 ### Bug Fixes
-- **Fixed Unstyled HTML / Broken CSS on iPad Home Screen PWAs**: Navigations now fetch fresh `index.html` over the network first (with offline cache fallback), and a loop-guarded stylesheet recovery script self-heals any stale cache automatically.
-  - *Dev Note*: Serving `index.html` Cache-First while deleting older hashed asset caches on Service Worker activation caused standalone iPad PWAs to request deleted `.css` and `.js` hashes.
+- **Fixed Unstyled HTML / Broken CSS on iPad Home Screen PWAs**: Navigations now fetch the freshest app page over the network first (with offline cache fallback), and a loop-guarded stylesheet recovery script self-heals any stale cache automatically.
+  - *Dev Note*: Serving the cached startup page first while clearing older stylesheet caches during updates previously caused standalone iPad PWAs to request retired styles.
 - **Fixed iPad Status Bar Overlapping Top `JPOS` Logo**: Added `env(safe-area-inset-top)` padding to `.topbar-wrap` so the floating header sits cleanly below the clock and status bar in standalone mode.
 
 ---
@@ -34,12 +47,12 @@
 
 ### New & Improved
 - **Universal MPOS Parser with Zero-Drop Rider Pass-Through**: New or unlisted riders are never silently dropped. Any unrecognized rider code flows straight into the comparison matrix with its raw name, term, sum covered, and contribution, flagged with a subtle `Unmapped` pill in Step 4 so you can review or rename it on the spot (never shown on exported PDF, Word, or PNG).
-- **Declarative Product Catalog (`product-catalog.json`) + Fuzzy Rider Matching**: Powered by Valibot schema validation and local `Fuse.js` fuzzy matching to recognize messy rider code variants (like `J89 T LCI`, `T-LCI`, or `Early Lifetime CI`) offline across Great Eastern Takaful and Conventional plans.
+- **Declarative Product Catalog + Fuzzy Rider Matching**: Powered by local schema validation and fuzzy matching to recognize messy rider code variants (like `J89 T LCI`, `T-LCI`, or `Early Lifetime CI`) offline across Great Eastern Takaful and Conventional plans.
 - **Automatic Keyword & Trap Detection**: Single-pass scanner inspects every page of your uploaded MPOS PDFs for **Accelerated CI**, **Early CI Cap**, **Juvenile Lien**, **Deductible / Co-Takaful**, and **Promo / Campaign** clauses, auto-populating bilingual Step 5 warning notes, an `"Auto-Detected from PDF"` chip summary, and feeding detected promo/product signals into the Poster and Nano Banana brief.
 - **PDPA-Safe `?debug=1` Layout Inspector**: Appending `?debug=1` to the URL unlocks a local `Debug: Export Redacted Layout JSON` button in Step 1 that exports table header coordinates, rider match confidence scores, and triggered rule IDs with strict PII scrubbing (client names, NRIC, DOB, phones, emails, policy numbers, and addresses stripped).
 
 ### Technical / Dev Notes
-- Built a 3-layer offline parsing architecture: Layer 1 dynamic Benefit Table extraction + zero-drop pass-through, Layer 2 Valibot-validated `product-catalog.json` with `Fuse.js`, and Layer 3 zero-dependency Aho-Corasick single-pass keyword automaton.
+- Built a 3-layer offline parsing architecture: dynamic Benefit Table extraction with zero-drop pass-through, a validated local product catalog with fuzzy matching, and a single-pass keyword scanner.
 
 ### Coming Next
 - **v5.0 Free/Plus Modes & Dedicated Wealth Storyboard**: Purpose-built cashflow storyboard layout for `i-Great Majestik` and savings plans, plus streamlined advisor tiers.
@@ -100,15 +113,15 @@
 
 ### New & Improved
 - **Advisor Name on Exports**: Your name now shows up right next to your phone number on the A4 PDF, PNG Poster, and Word (.docx) sheet.
-- **Optional "Prepared by:" Toggle**: Prefer just `Jayhan Aidi · 011-16941993` instead of `Prepared by: Jayhan Aidi · 011-16941993`? Toggle it on or off in Step 2 (switches to `Disediakan oleh:` in BM).
+- **Optional "Prepared by:" Toggle**: Prefer just `Alex Tan · 012-000 0000` instead of `Prepared by: Alex Tan · 012-000 0000`? Toggle it on or off in Step 2 (switches to `Disediakan oleh:` in BM).
 - **Full Bahasa Malaysia (BM) Translation**: Flipping to BM now translates benefit row labels, gender, occupation class, payment mode, option headers, cash value rows, standard note labels, and active Concept Frame advice (with optional custom BM advice).
 - **Smart Cash Value Year Feedback**: Typing custom years now tells you right away if a year is invalid or does not exist in the uploaded PDF (and shows which years are available).
 
 ### Bug Fixes
 - **Fixed Template Color Themes snapping back**: You can now freely switch color palettes on both single-plan and multi-plan comparisons without the app overriding your choice (including on iPadOS/Safari and the WhatsApp PNG poster).
-  - *Dev Note*: `visiblePlan()` was hardcoding the theme back to `"multi"` on every redraw and `<select>` bindings only listened to `"input"` instead of `"change"`.
+  - *Dev Note*: Multi-plan rendering previously reset the selected palette on every redraw, and dropdown listeners only watched typing events instead of change events.
 - **Fixed Child Medical Plans assuming Age 80 instead of Age 25**: Juvenile MPOS PDFs (like 19-year child plans) now read the child's actual coverage term, store per-rider terms, and note shorter medical rider maturity ages in the matrix.
-  - *Dev Note*: Multi-line Basic Plan labels and merged `"Coverage Term"` headers caused `parseBenefitTable()` to miss `19` and fall back to the full certificate term, and Page 2 could grab the parent's details instead of the Person Covered block.
+  - *Dev Note*: Multi-line Basic Plan labels and merged `"Coverage Term"` headers previously caused the benefit table decoder to miss `19` and fall back to the full certificate term, and Page 2 could grab the parent's details instead of the Person Covered block.
 - **Fixed Cash Value Year Presets wiping edits or dropping rows**: Applying custom years now keeps your manual edits, deduplicates and sorts numbers, replaces old/BM/Majestik cash value rows cleanly, and keeps missing year rows visible as `"-"`.
 
 ---

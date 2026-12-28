@@ -34,7 +34,7 @@ interface OxideModule {
 let oxideModulePromise: Promise<OxideModule> | null = null;
 
 export function redactNric(text: string): string {
-  return String(text || "").replace(/\b\d{6}[\s-]?\d{2}[\s-]?\d{4}\b/g, "[NRIC-REDACTED-PDPA]");
+  return String(text || "").replace(/(?<!\d)\d{6}[\s\u00A0/-]{0,2}\d{2}[\s\u00A0/-]{0,2}\d{4}(?!\d)/g, "[NRIC-REDACTED-PDPA]");
 }
 
 function normalizeSpanText(raw: string): string {

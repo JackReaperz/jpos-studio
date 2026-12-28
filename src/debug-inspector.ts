@@ -63,12 +63,37 @@ export function scrubPiiText(raw: string, knownNames: ReadonlyArray<string> = []
     /\b(?:no\.?\s*\d+[a-z]?|lot\s*\d+|jalan|jln|lorong|taman|persiaran|lebuh|tingkat|level)\b[^\n|;]*/gi,
     "[REDACTED-ADDR]",
   );
-  // Explicit known client names
+  // Explicit known client names (full string + individual tokens >= 4 chars)
+  const NAME_STOPWORDS = new Set([
+    "bin",
+    "binti",
+    "plan",
+    "basic",
+    "total",
+    "rider",
+    "term",
+    "cover",
+    "year",
+    "years",
+    "month",
+    "life",
+    "takaful",
+    "great",
+    "eastern",
+    "option",
+    "benefit",
+  ]);
   for (const name of knownNames) {
     const trimmed = String(name || "").trim();
     if (trimmed.length < 2) continue;
     const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     out = out.replace(new RegExp(escaped, "gi"), "[REDACTED-NAME]");
+    for (const token of trimmed.split(/\s+/)) {
+      const cleanToken = token.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
+      if (cleanToken.length < 4 || NAME_STOPWORDS.has(cleanToken.toLowerCase())) continue;
+      const escTok = cleanToken.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      out = out.replace(new RegExp(`\\b${escTok}\\b`, "gi"), "[REDACTED-NAME]");
+    }
   }
   return out.replace(/\u2014/g, " - ");
 }
