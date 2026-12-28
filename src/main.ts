@@ -9,6 +9,7 @@ import { exportPoster, renderPoster } from "./poster";
 import { importQuotes } from "./import";
 import { askForPasswords, parseFilesWithUnlock } from "./unlock";
 import { dailyEstimate } from "./money";
+import { escAttr } from "./html-utils";
 import { editAmounts, editCell, isCoverRow } from "./quote-edits";
 import { safeParse } from "valibot";
 import { proposalSchema } from "./model";
@@ -91,13 +92,6 @@ let swRegistration: ServiceWorkerRegistration | null = null;
 
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
-function escAttr(v: unknown): string {
-  return String(v === null || v === undefined ? "" : v)
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
 const escHtml = escAttr;
 
 function formatDraftTime(ts: number): string {

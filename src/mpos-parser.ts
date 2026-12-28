@@ -1,7 +1,13 @@
 import { combined, multiply } from "./money";
-import { openPdfWithOxide, redactNric, type PdfTextItem, type PdfDocumentReader } from "./pdf-engine";
+import { formatCatalogError } from "./error-catalog";
+import { openPdfWithOxide, PdfPasswordError, redactNric, type PdfTextItem, type PdfDocumentReader } from "./pdf-engine";
 import { defaultKeywordScanner } from "./keyword-scanner";
-import { matchRiderFromCatalog } from "./product-catalog";
+import {
+  getCatalogRiderById,
+  matchPlanFromCatalog,
+  matchRiderFromCatalog,
+  type CatalogRider,
+} from "./product-catalog";
 import type {
   CashValueMilestone,
   CashValueRow,
@@ -51,6 +57,135 @@ export function cleanNumber(str: unknown): number | null {
   if (!cleaned || cleaned === "-" || cleaned.toLowerCase() === "n/a") return null;
   const num = Number(cleaned);
   return Number.isFinite(num) ? num : null;
+}
+
+const LOWERCASE_NAME_PARTICLES = new Set(["bin", "binti", "bt", "bt.", "a/l", "a/p", "s/o", "d/o"]);
+
+const HONORIFIC_RE =
+  /^(?:mr|mrs|ms|miss|encik|en|puan|pn|cik|dr|dato|dato'|datuk|haji|hj|hajah|hjh|prof|ir|ustaz|ustazah)\.?$/i;
+
+function titleCaseToken(token: string): string {
+  return token
+    .split(/([-'])/)
+    .map((part) => {
+      if (part === "-" || part === "'" || !part) return part;
+      return part.charAt(0).toUpperCase() + part.slice(1).toLowerCase();
+    })
+    .join("");
+}
+
+export function formatClientName(raw: string): string {
+  const cleaned = String(raw || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "";
+
+  return cleaned
+    .split(" ")
+    .map((word, idx) => {
+      const lower = word.toLowerCase();
+      if (idx > 0 && LOWERCASE_NAME_PARTICLES.has(lower)) {
+        return lower;
+      }
+      if (HONORIFIC_RE.test(word)) {
+        return titleCaseToken(word);
+      }
+      const hasUpper = /[A-Z]/.test(word);
+      const hasLower = /[a-z]/.test(word);
+      // Preserve intentional mixed-case surnames like McDonald or DeSilva
+      if (hasUpper && hasLower && /^[A-Z]/.test(word)) {
+        return word;
+      }
+      return titleCaseToken(word);
+    })
+    .join(" ");
+}
+
+export function shortProductLabel(planName: string): string {
+  const cleaned = String(planName || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "Plan";
+
+  const stripped = cleaned
+    .replace(/\s*\([^)]*\)\s*/g, " ")
+    .replace(/^(?:i-?Great|Great\s+Eastern(?:\s+Takaful|\s+Life)?)\s+/i, "")
+    .replace(/\s+Basic$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return stripped || cleaned;
+}
+
+export function buildProductOptionLabels(items: Array<{ plan_name?: string }>): string[] {
+  const bases = items.map((it) => shortProductLabel(it.plan_name || ""));
+  const totals = new Map<string, number>();
+  for (const base of bases) {
+    const key = base.toLowerCase();
+    totals.set(key, (totals.get(key) || 0) + 1);
+  }
+  const seen = new Map<string, number>();
+  return bases.map((base) => {
+    const key = base.toLowerCase();
+    if ((totals.get(key) || 0) <= 1) return base;
+    const count = (seen.get(key) || 0) + 1;
+    seen.set(key, count);
+    return `${base} ${count}`;
+  });
+}
+
+const GENERIC_OPTION_LABEL_RE = /^(?:Option|Pilihan)\s+[A-E1-5](?:\s*-\s*(.*))?$/i;
+const GENERIC_TIER_SUFFIX_RE = /^(?:Core|Plus|Balanced|Enhanced|Max\s*Shield|Teras|Seimbang|Lanjutan|Perisai\s*Maksimum|Plan)$/i;
+
+/**
+ * Resolves concise product-name display labels (e.g. "Evo 1", "Evo 2", "Nova 1", "Chinta")
+ * for Comparison Matrix headers, Present Mode, DOCX export, and WhatsApp Pitches.
+ * Automatically upgrades legacy "Option A - ..." labels from saved drafts while keeping
+ * intentional custom advisor names intact.
+ */
+export function resolveOptionDisplayLabels(
+  options: Array<{ label?: string; plan_name?: string }>,
+  fallbackPlanName = "",
+): string[] {
+  const cleanFallback =
+    fallbackPlanName && !/multi-?plan/i.test(fallbackPlanName) ? fallbackPlanName.trim() : "";
+
+  const resolvedBases: Array<{ isCustom: boolean; text: string }> = options.map((opt, idx) => {
+    const rawLabel = String(opt.label || "").trim();
+    const legacyMatch = rawLabel.match(GENERIC_OPTION_LABEL_RE);
+
+    if (rawLabel && !legacyMatch) {
+      return { isCustom: true, text: rawLabel };
+    }
+
+    const suffix = legacyMatch?.[1]?.trim() || "";
+    const candidatePlan =
+      String(opt.plan_name || "").trim() ||
+      (suffix && !GENERIC_TIER_SUFFIX_RE.test(suffix) ? suffix : "") ||
+      cleanFallback;
+
+    if (candidatePlan) {
+      return { isCustom: false, text: shortProductLabel(candidatePlan) };
+    }
+
+    return { isCustom: true, text: rawLabel || `Plan ${idx + 1}` };
+  });
+
+  const totals = new Map<string, number>();
+  for (const item of resolvedBases) {
+    if (item.isCustom) continue;
+    const key = item.text.toLowerCase();
+    totals.set(key, (totals.get(key) || 0) + 1);
+  }
+
+  const seen = new Map<string, number>();
+  return resolvedBases.map((item) => {
+    if (item.isCustom) return item.text;
+    const key = item.text.toLowerCase();
+    if ((totals.get(key) || 0) <= 1) return item.text;
+    const count = (seen.get(key) || 0) + 1;
+    seen.set(key, count);
+    return `${item.text} ${count}`;
+  });
 }
 
 function titleCasePhrase(str: string): string {
@@ -163,7 +298,7 @@ export function extractClientProfile(page2Items: PdfTextItem[]) {
   const readProfileField = (re: RegExp) =>
     getFieldAfterLabel(profileRows, re, profileMaxX) || getFieldAfterLabel(p2Rows, re, 300);
 
-  const clientName = readProfileField(/^Name(?:\s*:|$)/i);
+  const clientName = formatClientName(readProfileField(/^Name(?:\s*:|$)/i));
   const gender = readProfileField(/^Gender/i);
   const ageStr = readProfileField(/^Age Next Birthday/i);
   const ageNum: number | "" = Number(ageStr) || "";
@@ -486,6 +621,18 @@ export function parseBenefitTable(items: PdfTextItem[], legendMap: Record<string
       deathLabelY !== undefined &&
       deathLabelY - row.y <= 24 &&
       (!leftJoined || /^(?:Death\s*\/\s*TPD|\(|Covered\))/i.test(leftJoined))
+    ) {
+      name = `Basic Plan - ${planName || "Basic"} (${name})`;
+      basicSumCovered = sumCov;
+      basicAnnual = ann;
+      paymentTermYears = effectivePayTerm;
+      coverageTermYears = effectiveCovTerm;
+    } else if (
+      currentSection === "Basic Plan" &&
+      basicSumCovered === null &&
+      sumCov !== null &&
+      sumCov > 0 &&
+      !/Compassionate|Accidental/i.test(name)
     ) {
       name = `Basic Plan - ${planName || "Basic"} (${name})`;
       basicSumCovered = sumCov;
@@ -955,13 +1102,16 @@ export function formatDeductibleClean(rawText: string): string {
   if (/\b(?:zero|no)\s+deductible\b/i.test(txt)) return "Zero Deductible";
 
   // Check for TGJ vs Non-TGJ dual deductible (common on i-Medi Signature)
-  const tgjMatch = txt.match(/RM\s*([\d,]+)(?:(?!Non[-\s]?TGJ|RM\s*\d)[^.\n]){0,40}?(?:TGJ|The\s+Great\s+Journey)/i);
-  const nonTgjMatch = txt.match(/RM\s*([\d,]+)(?:(?!RM\s*\d)[^.\n]){0,40}?Non[-\s]?TGJ/i);
+  const tgjMatch =
+    txt.match(/RM\s*([\d,]+)(?:(?!Non[-\s]?TGJ|RM\s*\d)[^.\n]){0,90}?(?:TGJ|The\s+Great\s+Journey)/i) ||
+    txt.match(/(?:^|[^\w-])(?:TGJ|The\s+Great\s+Journey)(?:(?!Non[-\s]?TGJ|RM\s*\d)[^.\n]){0,90}?RM\s*([\d,]+)/i);
+  const nonTgjMatch =
+    txt.match(/RM\s*([\d,]+)(?:(?!RM\s*\d)[^.\n]){0,90}?Non[-\s]?TGJ/i) ||
+    txt.match(/Non[-\s]?TGJ(?:(?!RM\s*\d)[^.\n]){0,90}?RM\s*([\d,]+)/i);
   if (tgjMatch && nonTgjMatch) {
     return `RM${tgjMatch[1]} @ TGJ Hospital\nRM${nonTgjMatch[1]} @ Non-TGJ Hospital`;
   }
 
-  if (nonTgjMatch) return "";
   // Amount first, with optional qualifier words, e.g. "RM20,000 with retirement option deductible per certificate year"
   const dedMatch = txt.match(
     /RM\s*([\d,]+)((?:(?!RM\s*\d|co-?takaful)[^.\n]){0,40}?)\s*deductible(?:\s+per\s+(certificate\s+year|policy\s+year|disability|annum))?/i,
@@ -988,19 +1138,39 @@ export function formatDeductibleClean(rawText: string): string {
   return "";
 }
 
+export function normalizeSignatureDeductible(deductible: string, planTheme: SinglePlanTheme): string {
+  const cleaned = String(deductible || "").trim();
+  if (!cleaned || planTheme !== "signature") return cleaned;
+  if (/\b(?:zero|no)\s+deductible\b/i.test(cleaned)) return "Zero Deductible";
+  if (/TGJ/i.test(cleaned)) return cleaned;
+  if (/^RM\s*500(?:\b|[^\d,])/i.test(cleaned)) {
+    return "RM500 @ TGJ Hospital\nRM1,000 @ Non-TGJ Hospital";
+  }
+  return cleaned;
+}
+
 export async function parsePdfArrayBuffer(
   arrayBuffer: ArrayBuffer,
   filename?: string,
   password: string | null = null,
 ): Promise<ParsedQuotation> {
-  const reader = await openPdfWithOxide(arrayBuffer, password);
+  let reader: PdfDocumentReader;
+  try {
+    reader = await openPdfWithOxide(arrayBuffer, password);
+  } catch (err) {
+    if (err instanceof PdfPasswordError) throw err;
+    throw new Error(formatCatalogError("JPOS-PDF-003", filename || "file"));
+  }
   try {
     if (reader.pageCount === 0) {
-      throw new Error(`No PDF pages found in ${filename || "file"}.`);
+      throw new Error(formatCatalogError("JPOS-PDF-003", filename || "file"));
     }
 
     const page1Items = reader.readPageItems(0);
     const page2Items = reader.readPageItems(1);
+    if (page1Items.length + page2Items.length === 0) {
+      throw new Error(formatCatalogError("JPOS-PDF-002", filename || "file"));
+    }
     const page3Items = reader.readPageItems(2);
     const p1Text = page1Items.map((i) => i.text).join("\n");
     const p2Text = page2Items.map((i) => i.text).join("\n");
@@ -1011,8 +1181,11 @@ export async function parsePdfArrayBuffer(
 
     const p2Rows = groupRowsByY(page2Items, 4.5);
     const rawPlan = getFieldAfterLabel(p2Rows, /^Product Name/i);
-    const planName =
+    const extractedPlan =
       rawPlan.replace(/^\d{4}\s+/, "").trim() || (p1Text.match(/Plan Name\s*:?\s*(.+)/i)?.[1] || "").trim();
+    const catalogPlan = !isConventional ? matchPlanFromCatalog(rawPlan || extractedPlan) : null;
+    const planName =
+      catalogPlan?.matched && catalogPlan.entry ? catalogPlan.entry.name : extractedPlan;
     const typeOfPlan = getFieldAfterLabel(p2Rows, /^Type Of Plan/i);
     const paymentMode = getRightColumnField(p2Rows, /^(Contribution|Premium) Mode/i);
     const { clientName, gender, ageNum, smoker, occClass } = extractClientProfile(page2Items);
@@ -1169,6 +1342,7 @@ export async function parsePdfArrayBuffer(
     let medicalAnnualLimit = "";
     let medicalDeductible = "";
     let detectedMedVariant = "";
+    let signatureDualFound = false;
     const hasMedicalRider = benefitParsed.riders.some((r) =>
       /i-?medi|medishield|mevo|meev|mev|mesi|evolusi|signature|medical card/i.test(r.name),
     );
@@ -1185,20 +1359,45 @@ export async function parsePdfArrayBuffer(
           const alMatch = fullTxt.match(/Overall\s+Annual\s+Limit\s*:\s*RM\s*([\d,]+)/i);
           if (alMatch) medicalAnnualLimit = `RM${alMatch[1]}`;
         }
-        if (/Recommended Product/i.test(fullTxt)) {
-          const recHdr = pItems.find((i) => /^Recommended\s+Product$/i.test(i.text.trim()));
-          if (!recHdr) continue;
-          const colItems = pItems.filter((i) => i.x >= Math.max(95, recHdr.x - 30) && i.x < recHdr.x + 115);
-          const colTxt = colItems.map((i) => i.text).join(" ");
-          medicalDeductible = formatDeductibleClean(colTxt);
+        if (!signatureDualFound) {
+          const fullPageDed = formatDeductibleClean(fullTxt);
+          if (/TGJ\s+Hospital/i.test(fullPageDed) && /Non-TGJ\s+Hospital/i.test(fullPageDed)) {
+            medicalDeductible = fullPageDed;
+            signatureDualFound = true;
+          }
         }
-        if (medicalAnnualLimit && medicalDeductible && detectedMedVariant) break;
+        if (!signatureDualFound && /Recommended Product/i.test(fullTxt)) {
+          const recHdr = pItems.find((i) => /^Recommended\s+Product$/i.test(i.text.trim()));
+          if (recHdr) {
+            const colItems = pItems.filter((i) => i.x >= Math.max(95, recHdr.x - 30) && i.x < recHdr.x + 115);
+            const colTxt = colItems.map((i) => i.text).join(" ");
+            const colDed = formatDeductibleClean(colTxt);
+            if (colDed) {
+              medicalDeductible = colDed;
+              if (/TGJ\s+Hospital/i.test(colDed) && /Non-TGJ\s+Hospital/i.test(colDed)) {
+                signatureDualFound = true;
+              }
+            }
+          }
+        }
+        const isSigCandidate =
+          /signature/i.test(detectedMedVariant) ||
+          benefitParsed.riders.some((r) => /signature|mesi|j200|j201/i.test(r.name));
+        if (
+          medicalAnnualLimit &&
+          medicalDeductible &&
+          detectedMedVariant &&
+          (!isSigCandidate || signatureDualFound || /Zero\s+Deductible/i.test(medicalDeductible))
+        ) {
+          break;
+        }
       }
       if (!medicalAnnualLimit) missingFields.push("Medical annual limit");
       if (!medicalDeductible) missingFields.push("Medical Deductible");
     }
 
     const planTheme = detectPlanTheme(planName, benefitParsed.riders, detectedMedVariant);
+    medicalDeductible = normalizeSignatureDeductible(medicalDeductible, planTheme);
     let resolvedPlanName = planName;
     if (/^i-?Great\s+Evo$/i.test(resolvedPlanName)) {
       if (planTheme === "signature") resolvedPlanName = "i-Great Evo (i-Medi Signature)";
@@ -1321,7 +1520,7 @@ function classifyRiderBucket(
   isConv: boolean,
 ): { key: string; label: string; catalogId?: string; unmapped?: boolean } | null {
   const n = String(name || "").toLowerCase();
-  if (/^total\b|^basic plan\b/i.test(n)) return null;
+  if (/^total\b|^basic plan\b|\bbalancer\b/i.test(n)) return null;
   if (/early\s+lifetime|\bt\s*elci\b|early\s+critical/i.test(n)) {
     return { key: "early_ci", label: "Early Critical Illness (Multi-Claim)", catalogId: "early_lci" };
   }
@@ -1693,11 +1892,19 @@ export function buildComparisonMatrix(
   rows.push({
     section: "Plan Overview",
     label: "Plan Maturity Age",
-    values: opts.map((o) => o.coverage_term || coverageTerm || "-"),
+    values: opts.map((o, idx) => {
+      const base = o.coverage_term || coverageTerm || "-";
+      const isSigOrEvo = optThemes[idx] === "signature" || optThemes[idx] === "evolusi";
+      if (isSigOrEvo && /\bAge\s+80\b/i.test(base) && !/Auto[-\s]?Ext/i.test(base)) {
+        return `${base}\n(Auto Extension Until Age 100)`;
+      }
+      return base;
+    }),
   });
 
   // 2. Collect unique riders across all options (zero-drop pass-through for unmapped riders)
   const bucketMap = new Map<string, { label: string; values: string[]; catalogId?: string; unmapped?: boolean }>();
+  const colMedCatalog: Array<CatalogRider | undefined> = Array(n).fill(undefined);
   opts.forEach((opt, optIdx) => {
     (opt.riders || []).forEach((r) => {
       const b = classifyRiderBucket(r.name, isConv);
@@ -1719,8 +1926,25 @@ export function buildComparisonMatrix(
       } else if (b.key === "hospital_cash") {
         val = sumNum !== null && sumNum > 0 ? `${fmtRmSimple(sumNum)}/Day` : "Included";
       } else if (b.key === "medical_card") {
+        const medCatalogId =
+          b.catalogId ||
+          r.catalogId ||
+          (optThemes[optIdx] === "signature"
+            ? "medical_signature"
+            : optThemes[optIdx] === "evolusi"
+              ? "medical_evolusi"
+              : "");
+        const medEntry = medCatalogId ? getCatalogRiderById(medCatalogId) : undefined;
+        if (medEntry) colMedCatalog[optIdx] = medEntry;
+
         if (sumNum !== null && sumNum > 0 && sumNum <= 2000) {
           val = fmtRmSimple(sumNum) + " R&B/Day";
+          if (medEntry?.rb_escalator_en) {
+            val += `\n(${medEntry.rb_escalator_en})`;
+            if (medEntry.rb_max_multiplier) {
+              val += `\nMax R&B = ${fmtRmSimple(multiply(sumNum, medEntry.rb_max_multiplier, 0))}/Day`;
+            }
+          }
         } else {
           val = fmtRmSimple(sumNum) || "Included";
         }
@@ -1883,12 +2107,30 @@ export function buildComparisonMatrix(
         rows.push({
           section: "Protection & Benefits",
           label: "Deductible",
-          values: opts.map((o, idx) => (hasMedCol[idx] ? o.medical_deductible || "N/A" : "")),
+          values: opts.map((o, idx) =>
+            hasMedCol[idx] ? normalizeSignatureDeductible(o.medical_deductible || "", optThemes[idx]) || "N/A" : "",
+          ),
         });
+        if (colMedCatalog.some((c) => Boolean(c?.outpatient_note_en))) {
+          rows.push({
+            section: "Protection & Benefits",
+            label: "Outpatient Benefits",
+            values: opts.map((_, idx) =>
+              hasMedCol[idx] && colMedCatalog[idx]?.outpatient_note_en ? colMedCatalog[idx]!.outpatient_note_en! : "",
+            ),
+          });
+        }
         rows.push({
           section: "Protection & Benefits",
           label: "Annual Limit",
-          values: opts.map((o, i) => (hasMedCol[i] ? o.medical_annual_limit || "N/A" : "")),
+          values: opts.map((o, i) => {
+            if (!hasMedCol[i]) return "";
+            const base = o.medical_annual_limit || "N/A";
+            if (base !== "N/A" && colMedCatalog[i]?.no_lifetime_limit && !/No\s+Lifetime\s+Limit/i.test(base)) {
+              return `${base}\nNo Lifetime Limit`;
+            }
+            return base;
+          }),
         });
       }
       bucketMap.delete(k);
@@ -1930,21 +2172,11 @@ export function mergeParsedFiles(parsedList: ParsedQuotation[]): ProposalState |
   const sorted = sortQuotations(parsedList);
   const isMultiPlan = hasMultiplePlans(sorted);
 
-  const presets: Record<number, string[]> = {
-    1: ["Option 1"],
-    2: ["Option A - Core", "Option B - Enhanced"],
-    3: ["Option A - Core", "Option B - Balanced", "Option C - Max Shield"],
-    4: ["Option A - Core", "Option B - Balanced", "Option C - Enhanced", "Option D - Max Shield"],
-    5: ["Option A - Core", "Option B - Plus", "Option C - Balanced", "Option D - Enhanced", "Option E - Max Shield"],
-  };
-  const letters = ["A", "B", "C", "D", "E"];
-  const optionNames = presets[sorted.length] || presets[5];
+  const optionLabels = buildProductOptionLabels(sorted);
   const recIdx = sorted.length === 1 ? 0 : sorted.length <= 3 ? 1 : 2;
 
   const options: OptionItem[] = sorted.map((item, idx) => ({
-    label: isMultiPlan
-      ? `Option ${letters[idx] || idx + 1} - ${item.plan_name || "Plan"}`
-      : optionNames[idx] || `Option ${idx + 1}`,
+    label: optionLabels[idx] || `Plan ${idx + 1}`,
     plan_name: item.plan_name || "",
     plan_theme: item.plan_theme,
     sum_covered_myr: item.sum_covered_myr,

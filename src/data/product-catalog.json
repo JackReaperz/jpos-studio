@@ -1,57 +1,164 @@
 {
-  "version": "4.2.0",
+  "version": "4.3.0",
+  "plans": [
+    {
+      "id": "evo",
+      "code": "0738",
+      "name": "i-Great Evo",
+      "aliases": ["Evo", "i-Great Evo", "i-Great Evo Basic", "0738"],
+      "entry_age_min": 1,
+      "entry_age_max": 70,
+      "pay_terms": ["full_pay"],
+      "has_riders": true,
+      "product_type": "traditional_pia"
+    },
+    {
+      "id": "inspirasi",
+      "code": "0754",
+      "name": "i-Great Inspirasi",
+      "aliases": ["Inspirasi", "i-Great Inspirasi", "0754"],
+      "entry_age_min": 1,
+      "entry_age_max": 65,
+      "pay_terms": ["full_pay"],
+      "has_riders": false,
+      "product_type": "traditional"
+    },
+    {
+      "id": "nova",
+      "code": "0758",
+      "name": "i-Great Nova",
+      "aliases": ["Nova", "i-Great Nova", "i-Great Nova Basic", "0758"],
+      "entry_age_min": 1,
+      "entry_age_max": 70,
+      "pay_terms": ["10_pay", "20_pay", "full_pay"],
+      "has_riders": true,
+      "product_type": "hybrid_95_5"
+    },
+    {
+      "id": "mega_plus",
+      "code": "0764",
+      "name": "i-Great Mega Plus",
+      "aliases": ["Mega Plus", "i-Great Mega Plus", "i-Great Mega Plus Basic", "0764"],
+      "entry_age_min": 1,
+      "entry_age_max": 70,
+      "pay_terms": ["5_pay", "10_pay", "20_pay", "full_pay"],
+      "has_riders": true,
+      "product_type": "ilp"
+    },
+    {
+      "id": "yaqeen",
+      "code": "4001",
+      "name": "i-Great Yaqeen",
+      "aliases": ["Yaqeen", "i-Great Yaqeen", "4001"],
+      "entry_age_min": 1,
+      "entry_age_max": 60,
+      "pay_terms": ["full_pay"],
+      "has_riders": false,
+      "product_type": "traditional"
+    },
+    {
+      "id": "majestik",
+      "code": "4004",
+      "name": "i-Great Majestik",
+      "aliases": ["Majestik", "i-Great Majestik", "i-Great Majestik Basic", "4004"],
+      "entry_age_min": 1,
+      "entry_age_max": 65,
+      "pay_terms": ["3_pay", "5_pay", "10_pay", "20_pay"],
+      "has_riders": true,
+      "product_type": "limited_pay_wealth"
+    },
+    {
+      "id": "chinta",
+      "code": "4005",
+      "name": "i-Great Chinta",
+      "aliases": ["Chinta", "i-Great Chinta", "i-Great Chinta Basic", "4005"],
+      "entry_age_min": 1,
+      "entry_age_max": 70,
+      "pay_terms": ["5_pay", "10_pay", "20_pay", "full_pay"],
+      "has_riders": true,
+      "product_type": "traditional"
+    }
+  ],
   "riders": [
     {
       "id": "basic_death_tpd",
-      "codes": ["BASIC PLAN", "DEATH/TPD", "HIBAH"],
+      "codes": [
+        "BASIC PLAN",
+        "DEATH/TPD",
+        "HIBAH"
+      ],
       "aliases": [
         "Death or Total Permanent Disability",
         "Death / TPD Benefit",
         "Basic Sum Covered",
         "Basic Sum Assured",
         "i-Great Evo Basic",
+        "i-Great Inspirasi Basic",
         "i-Great Mega Plus Basic",
         "i-Great Nova Basic",
+        "i-Great Yaqeen Basic",
         "i-Great Chinta Basic",
         "i-Great Majestik Basic"
       ],
       "bucket": "death_tpd",
       "label_en": "Death / Total Permanent Disability",
-      "label_bm": "Kematian / Hilang Upaya Kekal Menyeluruh"
+      "label_bm": "Kematian / Hilang Upaya Kekal Menyeluruh",
+      "commission_profile": "basic"
     },
     {
       "id": "medical_signature",
-      "codes": ["T MESI250", "T MESI", "MESI250", "MESI"],
+      "codes": ["T MESI250", "T MESI", "MESI250", "MESI", "J200", "J201", "T MESI400", "MESI400"],
       "aliases": [
         "i-Medi Signature",
         "Medi Signature",
-        "i-Medi Signature 250"
+        "i-Medi Signature 250",
+        "i-Medi Signature 400",
+        "Signature 250",
+        "Signature 400"
       ],
       "bucket": "medical",
       "label_en": "Room & Board (i-Medi Signature)",
       "label_bm": "Bilik & Penginapan (i-Medi Signature)",
-      "flags": ["deductible"]
+      "flags": ["deductible"],
+      "replaces_codes": ["J184"],
+      "commission_profile": "medical_card",
+      "rb_escalator_en": "Increases by 20% every 5 yrs subject to no claims",
+      "rb_escalator_bm": "Meningkat 20% setiap 5 tahun (jika tiada tuntutan)",
+      "rb_max_multiplier": 2,
+      "no_lifetime_limit": true,
+      "outpatient_note_en": "5% co-takaful (up to RM500/cert yr @ GE Panel Clinics for 12 Specified Illnesses)",
+      "outpatient_note_bm": "5% ko-takaful (sehingga RM500/thn sijil @ Klinik Panel GE untuk 12 Penyakit Ditetapkan)"
     },
     {
       "id": "medical_evolusi",
-      "codes": ["T MEEV150", "T MEEV200", "T MEEV", "MEEV150", "MEEV200", "T MEVO", "MEVO"],
+      "codes": ["T MEEV150", "T MEEV200", "T MEEV", "MEEV150", "MEEV200", "T MEVO", "MEVO", "J183", "J184"],
       "aliases": [
         "i-Medi Evolusi",
         "Medi Evolusi",
         "i-Medi Evo",
-        "Medical Card Evolusi"
+        "Medical Card Evolusi",
+        "Medi Evolusi 150",
+        "Medi Evolusi 200"
       ],
       "bucket": "medical",
       "label_en": "Room & Board (i-Medi Evolusi)",
       "label_bm": "Bilik & Penginapan (i-Medi Evolusi)",
-      "flags": ["deductible"]
+      "flags": ["deductible"],
+      "commission_profile": "medical_card",
+      "rb_escalator_en": "Increases by 20% every 5 yrs subject to no claims",
+      "rb_escalator_bm": "Meningkat 20% setiap 5 tahun (jika tiada tuntutan)",
+      "rb_max_multiplier": 2,
+      "no_lifetime_limit": true,
+      "outpatient_note_en": "5% co-takaful (up to RM500/cert yr @ GE Panel Clinics for 12 Specified Illnesses)",
+      "outpatient_note_bm": "5% ko-takaful (sehingga RM500/thn sijil @ Klinik Panel GE untuk 12 Penyakit Ditetapkan)"
     },
     {
       "id": "medical_shield",
-      "codes": ["T MEV150", "T MEV200", "T MEV", "MEV", "MEDISAFE", "MEDISHIELD"],
+      "codes": ["T MEV150", "T MEV200", "T MEV", "MEV", "MEDISAFE", "MEDISHIELD", "J187"],
       "aliases": [
         "i-Medi Shield",
         "Medi Shield",
+        "Medi Shield 150",
         "Great Medisafe",
         "SmartMedic",
         "Medical Card"
@@ -59,11 +166,24 @@
       "bucket": "medical",
       "label_en": "Room & Board (Medical Card)",
       "label_bm": "Bilik & Penginapan (Kad Perubatan)",
-      "flags": ["deductible"]
+      "flags": ["deductible"],
+      "replaces_codes": ["J184"],
+      "commission_profile": "medical_card"
+    },
+    {
+      "id": "medical_shield_step_up",
+      "codes": ["J190", "SHIELD STEP UP 150"],
+      "aliases": ["Shield Step Up 150", "i-Medi Shield Step Up"],
+      "bucket": "medical",
+      "label_en": "Room & Board (Shield Step Up 150)",
+      "label_bm": "Bilik & Penginapan (Shield Step Up 150)",
+      "flags": ["deductible"],
+      "replaces_codes": ["J184", "J99"],
+      "commission_profile": "step_up_medical"
     },
     {
       "id": "early_lci",
-      "codes": ["T ELCI", "J89 T ELCI", "ELCI", "EARLY LCI"],
+      "codes": ["T ELCI", "J89 T ELCI", "ELCI", "EARLY LCI", "J107"],
       "aliases": [
         "Early Lifetime CI",
         "Early Lifetime Critical Illness",
@@ -75,6 +195,8 @@
       "label_en": "Early Critical Illness (Multi-Claim)",
       "label_bm": "Penyakit Kritikal Awal (Tuntutan Berganda)",
       "flags": ["early_ci_cap"],
+      "requires_codes": ["J89"],
+      "commission_profile": "basic",
       "note_en": "Severity 25% up to RM50,000 | Severity 50% up to RM100,000",
       "note_bm": "Tahap 25% sehingga RM50,000 | Tahap 50% sehingga RM100,000"
     },
@@ -92,63 +214,115 @@
       "label_en": "Critical Illness Coverage (50 Illnesses)",
       "label_bm": "Perlindungan Penyakit Kritikal (50 Penyakit)",
       "flags": ["accelerating"],
+      "commission_profile": "basic",
       "note_en": "Claims under an accelerating CI rider reduce the Basic Death/TPD Sum Covered.",
       "note_bm": "Tuntutan di bawah rider CI dipercepat akan mengurangkan Jumlah Perlindungan Asas Kematian/HUPK."
     },
     {
       "id": "ci_non_accelerating",
-      "codes": ["T ALCI", "ALCI", "J89 T ALCI"],
+      "codes": ["T ALCI", "ALCI", "J89 T ALCI", "J135"],
       "aliases": [
         "Additional Lifetime Critical Illness",
         "Critical Illness (50 Illnesses, Non-Accelerating)",
-        "Additional Critical Illness"
+        "Additional Critical Illness",
+        "Additional CI"
       ],
       "bucket": "ci",
       "label_en": "Critical Illness (50 Illnesses, Non-Accelerating)",
-      "label_bm": "Penyakit Kritikal (50 Penyakit, Tidak Mengurangkan Asas)"
+      "label_bm": "Penyakit Kritikal (50 Penyakit, Tidak Mengurangkan Asas)",
+      "commission_profile": "basic"
+    },
+    {
+      "id": "ci_unit_deducting",
+      "codes": ["J79"],
+      "aliases": ["i-Critical Illness Benefit Rider", "Mega Plus CI"],
+      "bucket": "ci",
+      "label_en": "Critical Illness Benefit (Unit-Deducting)",
+      "label_bm": "Manfaat Penyakit Kritikal (Tolakan Unit)",
+      "flags": ["unit_deducting"],
+      "commission_profile": "unit_deducting"
     },
     {
       "id": "waiver_ci_tpd",
-      "codes": ["T PCI", "T PP", "IL PDD", "TPCI", "TPP", "PDD"],
+      "codes": ["T PCI", "T PP", "IL PDD", "TPCI", "TPP", "PDD", "J99", "J137", "J113", "J42"],
       "aliases": [
         "Waiver of Contribution",
         "Waiver of Contribution (CI / TPD)",
         "Waiver of Premium",
         "i-Provider",
         "i-Provider Plus",
+        "Provider Plus",
+        "Provider CI",
+        "Provider on DD",
         "Provider Critical Illness",
         "Contributor Benefit",
         "Payor Benefit"
       ],
       "bucket": "waiver",
       "label_en": "Waiver of Contribution (CI / TPD)",
-      "label_bm": "Pengecualian Sumbangan (CI / TPD)"
+      "label_bm": "Pengecualian Sumbangan (CI / TPD)",
+      "commission_profile": "basic"
+    },
+    {
+      "id": "contributor_payer",
+      "codes": ["J98", "J138", "J112", "A402"],
+      "aliases": ["Contributor Plus", "i-Contributor Plus"],
+      "bucket": "waiver",
+      "label_en": "Contributor Plus (Payer Waiver)",
+      "label_bm": "Contributor Plus (Pengecualian Pembayar)",
+      "flags": ["requires_payer"],
+      "commission_profile": "basic"
+    },
+    {
+      "id": "provider_assist",
+      "codes": ["J125"],
+      "aliases": ["Provider Assist"],
+      "bucket": "waiver",
+      "label_en": "Provider Assist (Medical Waiver)",
+      "label_bm": "Provider Assist (Pengecualian Perubatan)",
+      "requires_codes": ["J190"],
+      "commission_profile": "basic"
+    },
+    {
+      "id": "contributor_assist",
+      "codes": ["J126"],
+      "aliases": ["Contributor Assist"],
+      "bucket": "waiver",
+      "label_en": "Contributor Assist (Payer Medical Waiver)",
+      "label_bm": "Contributor Assist (Pengecualian Perubatan Pembayar)",
+      "flags": ["requires_payer"],
+      "commission_profile": "basic"
     },
     {
       "id": "hospital_cash",
-      "codes": ["T HB", "THB", "HB"],
+      "codes": ["T HB", "THB", "HB", "J96"],
       "aliases": [
         "Hospitalisation Benefit",
         "Hospitalization Benefit",
         "Hospital Cash Allowance",
-        "Daily Hospital Income"
+        "Daily Hospital Income",
+        "Hospitalisation"
       ],
       "bucket": "hospital_cash",
       "label_en": "Hospital Cash Allowance",
-      "label_bm": "Elaun Tunai Hospital"
+      "label_bm": "Elaun Tunai Hospital",
+      "commission_profile": "basic"
     },
     {
       "id": "accident_pa",
-      "codes": ["T CABX", "T CAB", "CABX", "CAB", "PA"],
+      "codes": ["T CABX", "T CAB", "CABX", "CAB", "PA", "J97", "J407"],
       "aliases": [
         "Comprehensive Accident Benefit",
         "Accident Protection (PA)",
         "Accidental Death Benefit",
-        "Accidental Death & Dismemberment"
+        "Accidental Death & Dismemberment",
+        "Accident Xtra",
+        "Accidental Death"
       ],
       "bucket": "accident",
       "label_en": "Accident Protection (PA)",
-      "label_bm": "Perlindungan Kemalangan (PA)"
+      "label_bm": "Perlindungan Kemalangan (PA)",
+      "commission_profile": "basic"
     },
     {
       "id": "child_junior_medical",
@@ -162,20 +336,24 @@
       "bucket": "other",
       "label_en": "Child / Junior Protection Rider",
       "label_bm": "Rider Perlindungan Kanak-Kanak / Junior",
-      "flags": ["juvenile_lien", "child_term_cap"]
+      "flags": ["juvenile_lien", "child_term_cap"],
+      "commission_profile": "basic"
     },
     {
       "id": "saver_investment",
-      "codes": ["T SAVER", "NOVA SAVER", "I-SAVER"],
+      "codes": ["T SAVER", "NOVA SAVER", "I-SAVER", "J169", "J72"],
       "aliases": [
         "Nova Saver (Investment Rider)",
         "Saver Rider",
         "Regular Top-Up",
-        "Investment Booster"
+        "Investment Booster",
+        "Saver PIA",
+        "Saver"
       ],
       "bucket": "cash_value",
       "label_en": "Saver / Investment Rider",
-      "label_bm": "Rider Simpanan / Pelaburan"
+      "label_bm": "Rider Simpanan / Pelaburan",
+      "commission_profile": "saver"
     },
     {
       "id": "khairat_compassionate",
@@ -188,7 +366,17 @@
       ],
       "bucket": "other",
       "label_en": "Khairat Kematian / Compassionate",
-      "label_bm": "Khairat Kematian / Manfaat Ehsan"
+      "label_bm": "Khairat Kematian / Manfaat Ehsan",
+      "commission_profile": "basic"
+    },
+    {
+      "id": "protection_booster",
+      "codes": ["J139"],
+      "aliases": ["Protection Booster"],
+      "bucket": "death_tpd",
+      "label_en": "Protection Booster",
+      "label_bm": "Penggalak Perlindungan",
+      "commission_profile": "basic"
     }
   ],
   "keyword_rules": [

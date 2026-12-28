@@ -1,3 +1,5 @@
+import { formatCatalogError } from "./error-catalog";
+
 export interface PdfTextItem {
   x: number;
   y: number;
@@ -32,7 +34,7 @@ interface OxideModule {
 let oxideModulePromise: Promise<OxideModule> | null = null;
 
 export function redactNric(text: string): string {
-  return String(text || "").replace(/\b\d{6}-?\d{2}-?\d{4}\b/g, "[NRIC-REDACTED-PDPA]");
+  return String(text || "").replace(/\b\d{6}[\s-]?\d{2}[\s-]?\d{4}\b/g, "[NRIC-REDACTED-PDPA]");
 }
 
 function normalizeSpanText(raw: string): string {
@@ -64,7 +66,12 @@ async function getOxideModule(): Promise<OxideModule> {
 /** Thrown when a PDF needs an open password that was missing or wrong. */
 export class PdfPasswordError extends Error {
   constructor(public readonly wrongPassword: boolean) {
-    super(wrongPassword ? "Wrong PDF password" : "This PDF is password protected");
+    super(
+      formatCatalogError(
+        "JPOS-PDF-001",
+        wrongPassword ? "Wrong PDF password" : "Password required",
+      ),
+    );
     this.name = "PdfPasswordError";
   }
 }

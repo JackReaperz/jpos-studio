@@ -4,6 +4,8 @@ import { parsePdfArrayBuffer, mergeParsedFiles } from "./mpos-parser";
 import type { ParsedQuotation, ProposalState } from "./types";
 
 const normalize = (s: unknown) => String(s).trim().toLowerCase().replace(/\s+/g, " ");
+const normalizeClientName = (s: unknown) =>
+  normalize(s).replace(/^(?:mr|mrs|ms|miss|encik|en|pn|puan|cik|dr|tn|tuan)\.?\s+/i, "");
 
 const labels: Record<string, string> = {
   client_name: "Client Name",
@@ -20,8 +22,9 @@ const labels: Record<string, string> = {
   annual_myr: "Annual charge",
   illustration_date: "Illustration date",
 };
-export function validateBatch(quotes: ParsedQuotation[]) {
+export function validateBatch(quotes: ParsedQuotation[]): string[] {
   if (!quotes.length || quotes.length > 5) throw Error("Choose one to five quotations, including any appended PDFs.");
+  const warnings: string[] = [];
   for (const q of quotes) {
     const checked = safeParse(identity, q);
     const missing = new Set(q.missing_fields);
@@ -29,10 +32,17 @@ export function validateBatch(quotes: ParsedQuotation[]) {
       for (const issue of checked.issues) missing.add(labels[getDotPath(issue) ?? ""] ?? "quotation");
     if (q.plan_theme !== "majestik" && !(q.sum_covered_myr > 0)) missing.add("Basic coverage");
     if (missing.size) throw Error(q.filename + " - missing or invalid " + [...missing].join(", "));
-    for (const key of ["client_name", "age", "gender", "smoker", "occupation_class", "product_line"] as const) {
-      if (normalize(q[key]) !== normalize(quotes[0][key])) throw Error(q.filename + " - mismatched " + labels[key]);
+    for (const key of ["client_name", "age", "gender", "smoker", "occupation_class"] as const) {
+      const a = key === "client_name" ? normalizeClientName(q[key]) : normalize(q[key]);
+      const b = key === "client_name" ? normalizeClientName(quotes[0][key]) : normalize(quotes[0][key]);
+      if (a !== b) throw Error(q.filename + " - mismatched " + labels[key]);
+    }
+    if (normalize(q.product_line) !== normalize(quotes[0].product_line)) {
+      const warn = `${q.filename} compares ${q.product_line} alongside ${quotes[0].product_line}.`;
+      if (!warnings.includes(warn)) warnings.push(warn);
     }
   }
+  return warnings;
 }
 
 export async function importBatch(files: File[], current: ProposalState, previous: ParsedQuotation[]) {
@@ -54,7 +64,7 @@ export function importQuotes(newQuotes: ParsedQuotation[], current: ProposalStat
   if (!newQuotes.length || previous.length + newQuotes.length > 5)
     throw Error("Choose one to five quotations in total.");
   const quotes = [...previous, ...newQuotes];
-  validateBatch(quotes);
+  const batchWarnings = validateBatch(quotes);
   const {
     orientation,
     doc_lang,
@@ -67,8 +77,12 @@ export function importQuotes(newQuotes: ParsedQuotation[], current: ProposalStat
     custom_ge_logo,
     custom_il_logo,
   } = current;
+  const merged = mergeParsedFiles(quotes);
   const proposal = parse(proposalSchema, {
-    ...mergeParsedFiles(quotes),
+    ...merged,
+    ...(batchWarnings.length > 0
+      ? { parse_warnings: [...(merged?.parse_warnings || []), ...batchWarnings] }
+      : {}),
     orientation,
     doc_lang,
     show_branding,

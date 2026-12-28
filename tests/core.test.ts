@@ -89,8 +89,10 @@ describe("JPOS Studio Core Regression Suite", () => {
     const merged = mergeParsedFiles([evolusi, sig])!;
     expect(merged.is_multi_plan).toBe(true);
     expect(merged.plan_theme).toBe("multi");
-    expect(merged.options[0].label).toContain("i-Medi Evolusi");
-    expect(merged.options[1].label).toContain("i-Medi Signature");
+    expect(merged.options[0].label).toBe("Evo 1");
+    expect(merged.options[1].label).toBe("Evo 2");
+    expect(merged.options[0].plan_name).toContain("i-Medi Evolusi");
+    expect(merged.options[1].plan_name).toContain("i-Medi Signature");
 
     const html = buildSummarySheetHtml(merged);
     expect(html).toContain(PLAN_THEMES.evolusi.bannerBg);

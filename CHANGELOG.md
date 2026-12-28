@@ -1,5 +1,22 @@
 # JPOS Studio - Patch Notes
 
+## Patch v4.3.0 (2026-12-29) - "GETB 7-Plan Catalog, Medical Table Completeness & Error Catalogue"
+
+### New & Improved
+- **7-Plan GETB Product Catalog & Internal J/A Rider Codes:** Upgraded `src/data/product-catalog.json` and `src/product-catalog.ts` with all 7 Great Eastern Takaful base plans (`0738`, `0754`, `0758`, `0764`, `4001`, `4004`, `4005`), longest-code-first rider matching (`J89 T ELCI` before `J89`), and `matchPlanFromCatalog()` wired directly into `src/mpos-parser.ts` without base plan codes hijacking rider lines.
+- **Evo Signature & Evolusi Medical Table Completeness:** Restored dual TGJ / Non-TGJ deductibles (`RM500 @ TGJ Hospital` / `RM1,000 @ Non-TGJ Hospital`, while preserving `Zero Deductible`), Room & Board 20% / 5-year escalator with 2x Max R&B cap, `No Lifetime Limit` under Annual Limit, a dedicated `Outpatient Benefits` row, and `(Auto Extension Until Age 100)` when coverage matures at Age 80.
+- **0-Rider Traditional Plan Fallback (`Inspirasi` & `Yaqeen`):** Added a safe Basic Plan fallback in `parseBenefitTable()` so 0-rider plans (`0754` i-Great Inspirasi / `4001` i-Great Yaqeen) capture their basic sum covered reliably.
+- **Honorific-Safe Batch Import & Auto-Capitalized Client Names:** Stripped common honorifics (`MR`, `MRS`, `MS`, `ENCIK`, `PN`, `PUAN`, `DR`, `TN`, `TUAN`) during multi-PDF client matching, converted cross-`product_line` (Takaful vs. Conventional) comparisons into non-blocking warnings, and auto-capitalized decoded client names cleanly.
+- **Product-Name Column Labels:** Smart column headers now resolve directly to concise product labels (`Evo 1`, `Evo 2`, `Chinta`, `Majestik`, etc.) via `resolveOptionDisplayLabels()`.
+- **Expanded PDPA NRIC Redaction:** Extended `redactNric()` to scrub space-separated NRICs (`880101 14 5566`) alongside hyphenated and compact formats.
+- **Centralized Error Catalogue (`JPOS-PDF-001`..`003`):** Added `src/error-catalog.ts` and `docs/ERROR_CATALOG.md` with actionable user messages for password-locked PDFs (`JPOS-PDF-001`), scanned/no-text-layer PDFs (`JPOS-PDF-002`), and 0-page/corrupt PDFs (`JPOS-PDF-003`).
+- **Local Hygiene Guard & Release Boundary:** Added `scripts/hygiene-check.mjs` (`npm run check:hygiene`), `.agents/rules/code-hygiene.md`, shared `src/html-utils.ts` and `parseMoney()` in `src/money.ts`, and `docs/RELEASE_BOUNDARY.md`.
+
+### Bug Fixes
+- **Present Mode Daily Cost Popup:** Moved `<output id="present-daily">` directly above `.present-hud` in `index.html` (outside the horizontal scroll container) so tapping any plan column in Present Mode displays the floating daily cost estimate cleanly.
+
+---
+
 ## Patch v4.2.1 (2026-12-24) - "iPad Home Screen PWA Hotfix"
 
 ### New & Improved

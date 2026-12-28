@@ -1,17 +1,10 @@
+import { escAttr } from "./html-utils";
 import { setPlanTitle } from "./proposal-renderer";
 import type { ProposalState } from "./types";
 import { editAmounts, editCell } from "./quote-edits";
 
 const SPLITTER_KEY = "jpos_editor_ratio_v1";
 const TUTORIAL_SEEN_KEY = "jpos_seen_tutorial_v1";
-
-function escAttr(v: unknown): string {
-  return String(v === null || v === undefined ? "" : v)
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
 
 /** Pointer-event resizable splitter between .editor-pane and .preview-pane (>= 761px). */
 export function initSplitter(onResize: () => void): void {

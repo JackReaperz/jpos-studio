@@ -847,9 +847,9 @@ describe("v4.1.5 Regressions: DOCX Polish, 2-Date Appointment Close & Full BM Sy
     expect(translateRowLabel("Accidental Death - Malaysia", "bm")).toBe("Kematian Akibat Kemalangan - Malaysia");
 
     const bmPitch = buildWhatsAppPitches(makeBaseState(), "followup").bm;
-    expect(bmPitch).toContain("Pilihan A - Teras");
-    expect(bmPitch).toContain("Pilihan B - Seimbang");
-    expect(bmPitch).toContain("Pilihan C - Perlindungan Maksimum");
+    expect(bmPitch).toContain("Evo 1");
+    expect(bmPitch).toContain("Evo 2");
+    expect(bmPitch).toContain("Evo 3");
     expect(bmPitch).not.toContain("\u2014");
   });
 });
