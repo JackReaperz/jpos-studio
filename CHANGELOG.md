@@ -1,19 +1,19 @@
 # JPOS Studio - Patch Notes
 
-## Patch v4.3.0 (2026-12-29) - "GETB 7-Plan Catalog, Medical Table Completeness & Error Catalogue"
+## Patch v4.3.0 (2026-12-29) - "Smarter Great Eastern Decoding & Complete Medical Tables"
 
 ### New & Improved
-- **7-Plan GETB Product Catalog & Internal J/A Rider Codes:** Upgraded `src/data/product-catalog.json` and `src/product-catalog.ts` with all 7 Great Eastern Takaful base plans (`0738`, `0754`, `0758`, `0764`, `4001`, `4004`, `4005`), longest-code-first rider matching (`J89 T ELCI` before `J89`), and `matchPlanFromCatalog()` wired directly into `src/mpos-parser.ts` without base plan codes hijacking rider lines.
-- **Evo Signature & Evolusi Medical Table Completeness:** Restored dual TGJ / Non-TGJ deductibles (`RM500 @ TGJ Hospital` / `RM1,000 @ Non-TGJ Hospital`, while preserving `Zero Deductible`), Room & Board 20% / 5-year escalator with 2x Max R&B cap, `No Lifetime Limit` under Annual Limit, a dedicated `Outpatient Benefits` row, and `(Auto Extension Until Age 100)` when coverage matures at Age 80.
-- **0-Rider Traditional Plan Fallback (`Inspirasi` & `Yaqeen`):** Added a safe Basic Plan fallback in `parseBenefitTable()` so 0-rider plans (`0754` i-Great Inspirasi / `4001` i-Great Yaqeen) capture their basic sum covered reliably.
-- **Honorific-Safe Batch Import & Auto-Capitalized Client Names:** Stripped common honorifics (`MR`, `MRS`, `MS`, `ENCIK`, `PN`, `PUAN`, `DR`, `TN`, `TUAN`) during multi-PDF client matching, converted cross-`product_line` (Takaful vs. Conventional) comparisons into non-blocking warnings, and auto-capitalized decoded client names cleanly.
-- **Product-Name Column Labels:** Smart column headers now resolve directly to concise product labels (`Evo 1`, `Evo 2`, `Chinta`, `Majestik`, etc.) via `resolveOptionDisplayLabels()`.
-- **Expanded PDPA NRIC Redaction:** Extended `redactNric()` to scrub space-separated NRICs (`880101 14 5566`) alongside hyphenated and compact formats.
-- **Centralized Error Catalogue (`JPOS-PDF-001`..`003`):** Added `src/error-catalog.ts` and `docs/ERROR_CATALOG.md` with actionable user messages for password-locked PDFs (`JPOS-PDF-001`), scanned/no-text-layer PDFs (`JPOS-PDF-002`), and 0-page/corrupt PDFs (`JPOS-PDF-003`).
-- **Local Hygiene Guard & Release Boundary:** Added `scripts/hygiene-check.mjs` (`npm run check:hygiene`), `.agents/rules/code-hygiene.md`, shared `src/html-utils.ts` and `parseMoney()` in `src/money.ts`, and `docs/RELEASE_BOUNDARY.md`.
+- **All 7 Great Eastern Takaful Plans & Rider Codes Recognized:** Now automatically identifies i-Great Evo, i-Great Inspirasi, i-Great Nova, i-Great Mega Plus, i-Great Yaqeen, i-Great Majestik, and i-Great Chinta - along with 25+ internal Great Eastern rider codes. Shorthand codes like `0754` or `4001` resolve cleanly to full official plan names, and multi-word rider codes match accurately so medical or early-stage CI riders never get mixed up with basic cover.
+- **Complete Evo Signature & Evolusi Medical Details:** Comparison tables now display everything clients ask for out of the box - both `RM500 @ TGJ Hospital` and `RM1,000 @ Non-TGJ Hospital` deductibles (while keeping `Zero Deductible` intact), the 20% every-5-years Room & Board escalator with 2x `Max R&B` cap, `No Lifetime Limit` under `Annual Limit`, a dedicated `Outpatient Benefits` row (`5% co-takaful up to RM500/cert yr @ GE Panel Clinics for 12 Specified Illnesses`), and `(Auto Extension Until Age 100)` when coverage matures at Age 80.
+- **Instant Product-Name Column Headers:** Replaced generic `Option A / B / C` auto-labels with crisp product names (`Evo 1`, `Evo 2`, `Chinta`, `Majestik`) so you and your client can tell plans apart at a glance.
+- **Polite Client Names & Honorific-Safe Batch Imports:** Extracted PDF names now auto-capitalize cleanly (`AHMAD BIN RAZAK` -> `Ahmad bin Razak`), honorifics like `MR`, `PUAN`, or `DR` no longer break multi-PDF name matching, and comparing a Takaful quote against a Conventional quote shows a gentle warning instead of blocking your import.
+- **Stronger NRIC Privacy Scrubbing & Clearer PDF Errors:** Expanded local NRIC masking to catch space-separated ICs (`880101 14 5566`) alongside hyphenated and compact formats, and added clear, actionable error messages when a PDF is password-locked, scanned as an image with no selectable text, or unreadable.
 
-### Bug Fixes
-- **Present Mode Daily Cost Popup:** Moved `<output id="present-daily">` directly above `.present-hud` in `index.html` (outside the horizontal scroll container) so tapping any plan column in Present Mode displays the floating daily cost estimate cleanly.
+### Fixed
+- **0-Rider Traditional Plans (`i-Great Inspirasi` & `i-Great Yaqeen`):** Fixed a parsing gap so standalone 0-rider illustrations reliably capture their basic sum covered instead of coming up blank.
+- **Present Mode Daily Cost Popup:** Tapping any plan column in Present Mode once again floats the daily cost estimate cleanly above the bottom toolbar instead of getting clipped inside the scroll bar.
+
+*Under the Hood:* Added a centralized catalogue of searchable error codes and a sub-second local code-health guard that catches duplicate helpers and formatting slips before every release.
 
 ---
 
